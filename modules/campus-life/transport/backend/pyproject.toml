@@ -1,6 +1,6 @@
 [project]
 name = "eos-transport"
-version = "0.2.0"
+version = "0.3.0"
 description = "Education OS module: transport (backend)"
 requires-python = ">=3.12"
 dependencies = [
