@@ -20,6 +20,9 @@ class Organisation(Base, TimestampMixin):
     # A package change the organisation asked for, waiting for super admin approval.
     requested_academy_type: Mapped[str | None] = mapped_column(String(60), nullable=True)
     country: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    # The organisation's IANA time zone (decision D1), e.g. Asia/Kolkata. None until an administrator sets it: there is no
+    # default, and a module that needs one says so rather than assuming it. Instants stay UTC.
+    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="pending_verification")
     status_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     settings: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -44,6 +47,7 @@ class Organisation(Base, TimestampMixin):
             "academy_type": self.academy_type,
             "requested_academy_type": self.requested_academy_type,
             "country": self.country,
+            "timezone": self.timezone,
             "status": self.status,
             "status_reason": self.status_reason,
             "created_at": self.created_at.isoformat() if self.created_at else None,

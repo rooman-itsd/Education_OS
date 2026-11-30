@@ -44,6 +44,9 @@ consumes_events:
   - identity.user.disabled
   - identity.user.enabled
   - identity.user.erased
+  - student-information.person.status-changed
+  - student-information.person.account-linked
+  - student-information.person.guardian-consent-changed
   - billing.subscription.started
   - billing.subscription.upgraded
   - billing.subscription.downgraded

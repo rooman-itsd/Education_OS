@@ -11,7 +11,14 @@ All notable changes to this module. Follows Keep a Changelog, semver per module.
   redacted, and every other organisation table's rows whose subject column (`person_id`, `student_id`, `user_id`,
   `identity_user_id`, `applicant_user_id`, ...) holds one of the ids. A failing contributor is listed in `incomplete`.
   Reads in a session that begins in the organisation's scope (row-level security applies). Event
-  `tenancy.person.exported` (ids and counts). Contract 0.5.0 (additive).
+  `tenancy.person.exported` (ids and counts). Contract 0.7.0 (additive; #757 and #760 take 0.5.0 and 0.6.0).
+- The organisation's IANA time zone (decision D1): migration `tenancy_0004` adds `tenancy_organisation.timezone` (nullable, no default, no row
+  changed). `PATCH /organisation` (permission `tenancy:organisation:manage`) sets or clears it with `{"timezone": "Asia/Kolkata"}`; any name
+  that is not an IANA zone is a 400, and the contract's `name`, `logo_document_id` and `settings` are refused until they are built. It is
+  returned as `Organisation.timezone` and published to other modules on the `eos.organisation_timezone` entry point
+  (`eos_core.organisation`), so a module that may not import tenancy, including a handler in the event-bus relay, can read it. Tests:
+  `test_organisation_timezone.py`.
+
 - Consent at registration is recorded (DPDP, #148). `POST /register` already refused `accepted_terms: false`; the
   organisation now also keeps which version of the Terms of Service and Privacy Notice was accepted
   (`terms_version`, from `EOS_TERMS_VERSION`, default `2026-11-20`), when (`terms_accepted_at`) and by which user

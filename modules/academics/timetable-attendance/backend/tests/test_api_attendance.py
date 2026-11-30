@@ -281,7 +281,7 @@ def test_attendance_to_mark_lists_started_classes_still_open_for_marking(client,
     from eos_timetable_attendance.application import service
 
     yesterday = room.new_class("2026-11-02T10:00:00+00:00")  # deadline 2026-11-03 11:00
-    now = room.new_class("2026-11-03T08:30:00+00:00")
+    now = room.new_class("2026-11-03T08:00:00+00:00")
     room.new_class("2026-11-03T11:00:00+00:00")  # not started
     room.new_class("2026-11-01T09:00:00+00:00")  # window ended
     done, _ = room.held({}, "2026-11-03T09:00:00+00:00")  # closed

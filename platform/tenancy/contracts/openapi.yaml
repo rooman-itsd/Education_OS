@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: tenancy API
-  version: 0.5.0
+  version: 0.7.0
   description: "Organisations (tenants), self-service registration, academy type, entitlements. See ADR-0005."
 servers:
   - url: /api/v1/tenancy
@@ -204,6 +204,7 @@ components:
         academy_type: { type: string, description: "The academic package in effect" }
         requested_academy_type: { type: string, nullable: true, description: "A package change awaiting super admin approval" }
         status: { $ref: "#/components/schemas/OrganisationStatus" }
+        timezone: { type: string, nullable: true, description: "The organisation's IANA time zone (for example Asia/Kolkata), or null when none is set. There is no default: a module that needs one says so. Instants are always UTC" }
         status_reason: { type: string, nullable: true }
         plan: { type: string, description: "Current plan id from billing" }
         trial_ends_at: { type: string, format: date-time, nullable: true }
@@ -216,7 +217,9 @@ components:
         terms_accepted_by: { type: string, format: uuid, nullable: true, description: "The identity user who accepted them on the organisation's behalf" }
     OrganisationUpdate:
       type: object
+      description: "Only timezone is implemented; name, logo_document_id and settings are refused with 400 until they are built"
       properties:
+        timezone: { type: string, nullable: true, description: "An IANA time zone name, or null to clear it. 400 for any other string" }
         name: { type: string }
         logo_document_id: { type: string }
         settings: { type: object, additionalProperties: true }
