@@ -51,6 +51,8 @@ class ProductionIn(Strict):
     def dates_come_in_pairs(self):
         if (self.starts_at is None) != (self.ends_at is None):
             raise ValueError("give both starts_at and ends_at, or neither")
+        if self.call_time is not None and self.starts_at is None:
+            raise ValueError("call_time needs starts_at and ends_at")
         return self
 
 

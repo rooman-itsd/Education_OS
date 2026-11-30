@@ -51,14 +51,17 @@ def test_notification_send_and_find_by_recipient(fake_notification):
     fake_notification.assert_not_sent(template="admissions.offer", to="someone@example.com")
 
 
-def test_notification_sees_only_emails_sent_during_the_test(fake_notification):
-    from eos_core import notify
+def test_notification_clear_resets_messages_without_legacy_stub(fake_notification):
+    import sys
 
-    notify.send_email("admin@alpha.example.com", "Verify your email", "body", token="abc")
-    mail = fake_notification.assert_emailed("admin@alpha.example.com", subject_contains="Verify")
-    assert mail["token"] == "abc"
+    sys.modules.pop("eos_core.notify", None)
+    fake_notification.send(template="admissions.offer", recipient={"address": "a@example.com"})
+    assert len(fake_notification.messages) == 1
     fake_notification.clear()
-    assert fake_notification.emails == []
+    assert fake_notification.messages == []
+    assert not hasattr(fake_notification, "emails")
+    assert not hasattr(fake_notification, "assert_emailed")
+    assert "eos_core.notify" not in sys.modules
 
 
 def test_events_capture_outbox_publish(fake_events):

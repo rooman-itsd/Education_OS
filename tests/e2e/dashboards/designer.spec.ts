@@ -28,9 +28,37 @@ const TITLE = "Designer";
 
 const WIDGETS: LayoutWidget[] = [
   // Inherited from the Student layout (extends: student).
-  { id: "timetable-attendance.today", module: "academics/timetable-attendance", batch: "#325" },
-  { id: "timetable-attendance.attendance-summary", module: "academics/timetable-attendance", batch: "#325" },
-  { id: "examinations.upcoming-assessments", module: "academics/examinations", batch: "#325" },
+  {
+    id: "timetable-attendance.today",
+    module: "academics/timetable-attendance",
+    batch: "#325",
+    title: "Today's classes",
+    probe: "/timetable-attendance/me/schedule",
+    empty: "No classes today",
+    unavailable: "Timetable and attendance are not available yet.",
+  },
+  {
+    id: "timetable-attendance.attendance-summary",
+    module: "academics/timetable-attendance",
+    batch: "#325",
+    title: "My attendance",
+    probe: "/timetable-attendance/me/attendance-summary",
+    empty: "No attendance recorded yet",
+    // No active term: timetable-attendance answers 404 active_term_not_found, which the widget shows as nothing recorded yet.
+    emptyCode: "active_term_not_found",
+    unavailable: "Timetable and attendance are not available yet.",
+  },
+  {
+    // Texts of UpcomingAssessments.tsx and errorMessage in examinations/frontend/src/widgets/useWidgetData.tsx.
+    id: "examinations.upcoming-assessments",
+    module: "academics/examinations",
+    batch: "#325",
+    title: "Upcoming assessments",
+    probe: "/examinations/me/exam-schedule",
+    empty: "No upcoming exams.",
+    unavailable: "Examinations data is not available yet.",
+    forbidden: "You do not have access to this.",
+  },
   {
     id: "lms.course-materials",
     module: "academics/lms",

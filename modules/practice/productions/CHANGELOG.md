@@ -3,6 +3,7 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Fixed two `#454` review follow-ups: creating a production with `call_time` but no `starts_at`/`ends_at` is now refused (`422`), and re-offering a declined or withdrawn role updates `notes` from the new offer.
 - Module scaffolded.
 - Contracts (#318): productions API (productions, cast and crew, preparation tasks and the four widget
   endpoints), 12 domain events, and a permission catalogue of 7 keys with the module roles
