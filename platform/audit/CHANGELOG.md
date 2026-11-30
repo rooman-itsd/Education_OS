@@ -3,6 +3,8 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Records identity's privacy events: `identity.notice.acknowledged`, `identity.data_request.submitted` and
+  `identity.data_request.closed` (DPDP gap D16, #148). Ids, the notice version and the request type only.
 - Records `workflow.step.overdue` in `AUDITED` (declared in `contracts/events.yaml` and `module.yaml`), matching `platform/workflow`'s expectation that SLA escalations are recorded in the audit trail.
 - Impersonated actions name the super admin (security review N3, #672). The consumer records the envelope's
   `impersonated_by` as `context.impersonated_by`, as `POST /records` already did from the token: until now a record

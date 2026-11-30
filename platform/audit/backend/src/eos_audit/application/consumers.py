@@ -59,6 +59,9 @@ AUDITED: tuple[str, ...] = (
     "identity.user.disabled",
     "identity.user.enabled",
     "identity.user.erased",
+    "identity.notice.acknowledged",
+    "identity.data_request.submitted",
+    "identity.data_request.closed",
     # billing: subscription and invoice state (not the reminders, which change nothing)
     "billing.subscription.started",
     "billing.subscription.upgraded",
