@@ -10,6 +10,9 @@ All notable changes to this module. Follows Keep a Changelog, semver per module.
   `student-information.person.erased`: it redacts the records whose entity or payload names the id, records the event,
   and appends `audit` / `person.redacted` with the count (no id in its payload). Also records `tenancy.person.exported`
   (the per-person export, ids and counts).
+- Records three student-information events: `person.status-changed`, `person.account-linked` and
+  `person.guardian-consent-changed` (DPDP gap D7, #690). Not `person.created` or `person.updated`, which carry names that
+  an append-only record could never erase, and not the id-card events, which carry the card number.
 - Records `workflow.step.overdue` in `AUDITED` (declared in `contracts/events.yaml` and `module.yaml`), matching `platform/workflow`'s expectation that SLA escalations are recorded in the audit trail.
 - Impersonated actions name the super admin (security review N3, #672). The consumer records the envelope's
   `impersonated_by` as `context.impersonated_by`, as `POST /records` already did from the token: until now a record

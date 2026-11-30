@@ -18,11 +18,17 @@ command output pasted in the issue, or a screenshot).
 
 ## Environment
 - [ ] API runs in the `education-os` container as `eos_app`; the public `/api/` proxy is wired and `/api/v1/health` answers `{"status":"ok"}` from https://educationos.futureacad.ae — Srujan
+  30 Nov 2026: container 122 runs the API, relay and scheduler; `/api/` is wired and health answers `"status":"ok"`
+  with Postgres. Still to confirm: the API connects as `eos_app`.
 - [ ] Staging auto-deploy healthy (last run deployed `main` within two minutes of the merge) — Srujan
 - [ ] Compose passes the mail settings through (`NOTIFICATION_*`, `MESSAGING_PROVIDERS_*`) and the event-bus relay and scheduler services run — Srujan, Himanshu
 - [ ] TLS certificate valid and renewal timer active on the proxy — Srujan
 - [ ] `.env.api` on the server: `EOS_DEV_MODE=false`, `EOS_JWT_SECRET` not the development default, `EOS_CORS_ORIGINS` = the public URL only, `BILLING_PAYMENT_ADAPTER` set — Srujan, verified by Faizan
-- [ ] Security headers and rate limits answer on the public URL (`curl -I`, 429 after the login burst) — Faizan
+  30 Nov 2026: dev mode off (health), CORS the public URL only (launch-check), and the JWT secret not the default
+  (since #688 the API refuses to start with it). Open: `BILLING_PAYMENT_ADAPTER` is still `none`.
+- [x] Security headers and rate limits answer on the public URL (`curl -I`, 429 after the login burst) — Faizan
+  Verified 30 Nov 2026 with `tools/scripts/launch-check.sh` (#664, [output](https://github.com/rooman-itsd/Education_OS/issues/149#issuecomment-7276210519)): every header including HSTS, and 429 with
+  Retry-After within the sign-in burst; CORS allows only the public URL.
 - [ ] Nightly backup ran last night, `eos-db-restore --check` passed on the latest dump, and the offsite copy is current — Srujan
 - [ ] Disaster-recovery drill done once and timed: rebuild the API host from the repository and the offsite backup, not only a restore on staging — Srujan (#345)
 - [ ] Logs collected and an uptime alert configured (`infra/monitoring`); the on-call phone known to the team — Srujan
@@ -36,9 +42,13 @@ command output pasted in the issue, or a screenshot).
 - [ ] Super admin screens: approval queue, organisations, subscriptions — Srujan
 
 ## Governance
-- [ ] Security review filed (`docs/architecture/security-review-2026-10.md`); open findings assigned — Faizan
+- [x] Security review filed (`docs/architecture/security-review-2026-10.md`); open findings assigned — Faizan
+  November update: `docs/architecture/security-review-2026-11.md` (#666); every finding of medium or above has an
+  issue with its owner (#671 to #681); the high one is fixed (#670).
 - [ ] Runbooks reviewed: deploy, rollback (below), restore, rotate secrets — Srujan (#348)
 - [ ] Privacy notice and terms published on the public site; the DPDP pass (#148) done — Praveen, Faizan
+  30 Nov 2026: live at `/#/privacy` and `/#/terms` (#667), DPDP pass `docs/architecture/dpdp-pass-2026-11.md` (#668).
+  Open: the registered address, and counsel's review of both documents.
 - [ ] Go-live decision recorded in ADR-0007 with the date, the tag and who decided — Faizan
 
 ## Known issues at launch
