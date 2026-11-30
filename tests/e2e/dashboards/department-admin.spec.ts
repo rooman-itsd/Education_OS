@@ -12,8 +12,8 @@ import { created, expectBody, probe, shipped, signIn, waitingFor, widget, type L
  *   its empty state, or says its data is not available while the backend is missing;
  * - widgets of modules not enabled or not built yet are skipped, naming the module and the sprint batch.
  *
- * Two of the five widgets are somebody else's build, #325: timetable-attendance.department-attendance and
- * examinations.results-summary (neither exists yet). academic-management.faculty-load shipped in #466 and is
+ * One of the five widgets is somebody else's build, #325: timetable-attendance.department-attendance (it does not exist yet).
+ * examinations.results-summary is built and checked like any shipped widget. academic-management.faculty-load shipped in #466 and is
  * checked like any shipped widget; workflow.approvals-pending and reporting.department-reports exist but their
  * platform services stay disabled until the remediation PRs of #317 merge. Until then this spec asserts the layout and
  * the sign-in, and each skip names what is missing — which is the point: it fails the day one of them ships
@@ -50,7 +50,17 @@ const WIDGETS: LayoutWidget[] = [
     forbidden: "You do not have access to faculty load.",
   },
   { id: "timetable-attendance.department-attendance", module: "academics/timetable-attendance", batch: "#325" },
-  { id: "examinations.results-summary", module: "academics/examinations", batch: "#325" },
+  {
+    // Texts of ResultsSummary.tsx and errorMessage in examinations/frontend/src/widgets/useWidgetData.tsx. The department head holds
+    // report:read-department only, and until the caller's department is known (PRD Q13) the API answers 200 with no items.
+    id: "examinations.results-summary",
+    module: "academics/examinations",
+    batch: "#325",
+    title: "Results summary",
+    probe: "/examinations/reports/results-summary",
+    empty: "No published results yet.",
+    unavailable: "Examinations data is not available yet.",
+  },
   {
     id: "reporting.department-reports",
     module: "platform/reporting",
@@ -196,8 +206,4 @@ test.fixme("academic-management.faculty-load shows the teaching load of the depa
 
 test.fixme("timetable-attendance.department-attendance shows this week's attendance for the department", async () => {
   // modules/academics/timetable-attendance (sprint batch #325); the module is a scaffold today.
-});
-
-test.fixme("examinations.results-summary shows the department's pass rate for the last session", async () => {
-  // modules/academics/examinations (sprint batch #325); the module has widgets but no backend.
 });

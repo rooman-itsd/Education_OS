@@ -3,6 +3,7 @@ import { ExamDuties } from "./ExamDuties";
 import { ExamSchedule } from "./ExamSchedule";
 import { HallTicketsIssued } from "./HallTicketsIssued";
 import { ResultsPending } from "./ResultsPending";
+import { ResultsSummary } from "./ResultsSummary";
 import { UpcomingAssessments } from "./UpcomingAssessments";
 import "./widgets.css";
 
@@ -41,6 +42,14 @@ export const widgets: DashboardWidget[] = [
     kind: "panel",
     size: "2x1",
     component: ResultsPending,
+  },
+  {
+    id: "examinations.results-summary",
+    title: "Results summary",
+    permission: "examinations:report:read-department",
+    kind: "panel",
+    size: "2x1",
+    component: ResultsSummary,
   },
   {
     id: "examinations.exam-duties",

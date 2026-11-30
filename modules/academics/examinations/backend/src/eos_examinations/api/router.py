@@ -13,7 +13,8 @@ updateExamCycle and changeExamCycleStatus; and the paper and session operations:
 getExamPaper, updateExamPaper, listExamSessions, scheduleExamSession, getExamSession, rescheduleExamSession and
 cancelExamSession; and the duty operations: listExamDuties, assignExamDuty, cancelExamDuty and listMyDuties; and the candidate operations: listCandidates, determineEligibility and overrideCandidateEligibility; and the marks
 operations: openMarksEntry, listMarks, enterMarks, submitMarks, moderateMarks and lockMarks; and the result operations: computeResults, approveResultsDepartment, approveResults,
-publishResults, listResults, listMyResults and reviseResult."""
+publishResults, listResults, listMyResults and reviseResult; and the hall-ticket operations: issueHallTickets,
+listHallTickets, withholdHallTicket, revokeHallTicket, listMyHallTickets and getHallTicketReport; and the result reports: getResultsPendingReport and getResultsSummaryReport."""
 
 from __future__ import annotations
 
@@ -24,8 +25,10 @@ from sqlalchemy.orm import Session
 from ..application import access as k
 from ..application import candidates as cnd
 from ..application import duties as dty
+from ..application import hall_tickets as hlt
 from ..application import marks as mks
 from ..application import my_schedule as mys
+from ..application import reports as rep
 from ..application import results as res
 from ..application import schedule as sch
 from ..application import service as svc
@@ -532,3 +535,89 @@ def revise_result(
     db: Session = Depends(get_db),
 ):
     return _run(res.revise_result, db, a, result_id, body)
+
+
+# ---------------------------------------------------------------- hall tickets
+
+
+@router.get("/hall-tickets")
+def list_hall_tickets(
+    exam_cycle_id: str | None = None,
+    student_id: str | None = None,
+    status: str | None = None,
+    limit: int = LIMIT,
+    offset: int = OFFSET,
+    a: Actor = Depends(require(k.HALL_TICKET_READ_ALL)),
+    db: Session = Depends(get_db),
+):
+    return _run(hlt.list_hall_tickets, db, a, exam_cycle_id, student_id, status, limit, offset)
+
+
+@router.post("/exam-cycles/{exam_cycle_id}/hall-tickets")
+def issue_hall_tickets(
+    exam_cycle_id: str,
+    body: dict | None = Body(None),
+    a: Actor = Depends(require(k.HALL_TICKET_ISSUE)),
+    db: Session = Depends(get_db),
+):
+    return _run(hlt.issue_hall_tickets, db, a, exam_cycle_id, body)
+
+
+@router.post("/hall-tickets/{hall_ticket_id}/withhold")
+def withhold_hall_ticket(
+    hall_ticket_id: str,
+    body: dict = Body(...),
+    a: Actor = Depends(require(k.HALL_TICKET_WITHHOLD)),
+    db: Session = Depends(get_db),
+):
+    return _run(hlt.withhold_hall_ticket, db, a, hall_ticket_id, body)
+
+
+@router.post("/hall-tickets/{hall_ticket_id}/revoke")
+def revoke_hall_ticket(
+    hall_ticket_id: str,
+    body: dict = Body(...),
+    a: Actor = Depends(require(k.HALL_TICKET_REVOKE)),
+    db: Session = Depends(get_db),
+):
+    return _run(hlt.revoke_hall_ticket, db, a, hall_ticket_id, body)
+
+
+@router.get("/me/hall-tickets")
+def list_my_hall_tickets(
+    exam_cycle_id: str | None = None,
+    a: Actor = Depends(require(k.HALL_TICKET_READ_OWN)),
+    db: Session = Depends(get_db),
+):
+    return _run(hlt.list_my_hall_tickets, db, a, exam_cycle_id)
+
+
+@router.get("/reports/hall-tickets")
+def get_hall_ticket_report(
+    exam_cycle_id: str | None = None,
+    a: Actor = Depends(require(k.HALL_TICKET_READ_ALL)),
+    db: Session = Depends(get_db),
+):
+    return _run(hlt.hall_ticket_report, db, a, exam_cycle_id)
+
+
+# ---------------------------------------------------------------- result reports
+
+
+@router.get("/reports/results-pending")
+def get_results_pending_report(
+    exam_cycle_id: str | None = None,
+    a: Actor = Depends(require(k.REPORT_READ_ALL)),
+    db: Session = Depends(get_db),
+):
+    return _run(rep.results_pending_report, db, a, exam_cycle_id)
+
+
+@router.get("/reports/results-summary")
+def get_results_summary_report(
+    exam_cycle_id: str | None = None,
+    department_id: str | None = None,
+    a: Actor = Depends(require(k.REPORT_READ_DEPARTMENT, k.REPORT_READ_ALL)),
+    db: Session = Depends(get_db),
+):
+    return _run(rep.results_summary_report, db, a, exam_cycle_id, department_id)

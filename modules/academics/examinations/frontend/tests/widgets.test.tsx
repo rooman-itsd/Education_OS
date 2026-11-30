@@ -32,6 +32,7 @@ describe("widget declarations", () => {
       ["examinations.schedule", "examinations:session:read"],
       ["examinations.hall-tickets-issued", "examinations:hall-ticket:read-all"],
       ["examinations.results-pending", "examinations:report:read-all"],
+      ["examinations.results-summary", "examinations:report:read-department"],
       ["examinations.exam-duties", "examinations:duty:read-own"],
       ["examinations.upcoming-assessments", "examinations:session:read-own"],
     ]);

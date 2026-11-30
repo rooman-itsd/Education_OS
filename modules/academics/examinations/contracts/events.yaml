@@ -52,7 +52,7 @@ events:
   - name: examinations.hall-ticket.issued
     description: A hall ticket was issued (or issued again after being withheld).
     consumers: [notification]
-    payload: { organisation_id: uuid, hall_ticket_id: uuid, exam_cycle_id: uuid, student_id: uuid, exam_paper_ids: "uuid[]", document_id: uuid, issued_at: datetime }
+    payload: { organisation_id: uuid, hall_ticket_id: uuid, exam_cycle_id: uuid, student_id: uuid, exam_paper_ids: "uuid[]", document_id: "uuid?", issued_at: datetime }  # document_id is omitted until the ticket file is stored through platform/documents (no SDK client yet)
 
   - name: examinations.hall-ticket.withheld
     description: A hall ticket was withheld, with a reason.

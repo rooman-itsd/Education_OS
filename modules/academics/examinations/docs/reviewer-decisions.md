@@ -352,3 +352,27 @@ not state them; each is one function in `domain/results.py` and the first thing 
 
 Not built here and not invented: `GET /reports/results-pending`, `GET /reports/results-summary` and their widgets, and the
 rule that a department head sees only their department.
+
+## 18. Hall tickets (issue #325, FR-8)
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Who gets a ticket | A student with at least one `eligible` candidacy in the cycle, listing only the eligible papers. Students with only `pending` candidacies are counted under `skipped_pending`; the others under `skipped_no_eligible_paper` | none |
+| One current ticket | At most one issued or withheld ticket per student and cycle (a partial unique index); a revoked ticket is kept and final, and issuing again makes a new row. The locked cycle row serialises issuing, withholding and revoking | none |
+| Repeats | An issued ticket whose papers still match is left alone (a repeat issues and announces nothing); changed eligible papers update the ticket and announce it again; a withheld ticket is issued again. A repeated withhold or revoke returns the ticket unchanged and audits nothing; a revoked ticket cannot be withheld (409 `invalid_status_transition`) | none |
+| Cycle status | No change once the cycle is `results_published` or `closed` (409 `cycle_results_published`). Earlier statuses are not restricted, because the PRD gives none | Praveen |
+| Withholding | A manual decision with a mandatory reason (500 characters). **Nothing decides it from dues**: `GET /dues` of fees-accounts (query `person_id`, optional `source_module` and `source_reference`; answers `balance`, `overdue` and the invoices) exists, but how one module calls another's API from `packages/sdk` is not decided, so examinations does not call it. Eligibility's dues input stays unavailable for the same reason (section 16) | Faizan (cross-module calls), Gokula (dues) |
+| The ticket file | `platform/documents` is the file store (PRD section 3), and its client is not in `packages/sdk` yet. `document_id` stays null and the `hall-ticket.issued` event omits it: `events.yaml` now declares `document_id` as `uuid?`, with a note. This loosens a contract nothing consumes yet (no module consumes the hall-ticket events), and goes back to required once the file is stored | Faizan (SDK documents client, the event contract) |
+| Student reads | `GET /me/hall-tickets` returns the caller's own tickets, current and revoked, matched on the caller's user id; `GET /me/exam-schedule` shows the status of the ticket that lists each paper (a current ticket wins over a revoked one) | Faizan (account to person) |
+| Report | `GET /reports/hall-tickets`: per cycle (by default scheduled or in progress), eligible students, issued, withheld, revoked tickets, and eligible students with no issued or withheld ticket (`not_issued`), with the withheld reasons counted | none |
+
+## 19. Result reports and the results-summary widget (issue #325, FR-16)
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| results-pending stages | Per cycle (by default those in `evaluation`): `marks_entry` and `moderation` count papers; `awaiting_computation` (every paper locked, no result yet), `awaiting_approval` (results computed or department-approved) and `awaiting_publication` (results approved) count course offerings. A stage with nothing in it is left out | none |
+| `awaiting_lock` is not reported | A paper in `moderation` has no "moderation complete" flag (`domain/marks.py`), so "moderation" and "awaiting lock" cannot be told apart and none is invented: those papers are counted under `moderation`. The contract lists the stage and the widget shows it as "none" | Praveen (what completes moderation) |
+| `oldest_since` | The time the oldest item reached its stage, from the audit trail (marks entry opened, marks submitted, marks locked) and the results' own creation and approval times; null for a paper that was put in its status without an audit entry | none |
+| results-summary | Per course offering with published results in the cycle (by default the latest cycle that has any): candidates, passed, pass rate, average percentage and grade distribution, from the current published versions only; narrowed by `department_id` through the offering read model (an offering without a department is not matched) | none |
+| Department head | The key is `report:read-department`, and the caller's department is unknown (Q13). The report answers 200 with no items for it, as the duty list does, rather than a 403: the Department Admin dashboard needs the widget's endpoint to answer 200 (`tests/e2e/dashboards/widgets.ts`). The widget therefore says "No published results yet." to a department head until Q13 is decided, which is wrong in wording; the owner of the dashboard may prefer a "department not known" message | Faizan (Q13), Himanshu (widget wording) |
+| No results yet | `exam_cycle_id` is null (the contract's field is now nullable) and `items` empty, not an error | none |

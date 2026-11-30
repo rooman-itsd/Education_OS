@@ -1,4 +1,4 @@
-import type { ExamSessionPage, HallTicketReport, MyDutyPage, MyExamSchedule, ResultsPendingReport } from "./types";
+import type { ExamSessionPage, HallTicketReport, MyDutyPage, MyExamSchedule, ResultsPendingReport, ResultsSummaryReport } from "./types";
 
 // The examinations API (contracts/openapi.yaml, servers: /api/v1/examinations). A stand-in for the
 // generated client: same paths and shapes, no logic of its own.
@@ -68,6 +68,11 @@ export function getHallTicketReport(signal?: AbortSignal): Promise<HallTicketRep
 /** GET /reports/results-pending: per exam cycle, defaulting to cycles in evaluation. */
 export function getResultsPendingReport(signal?: AbortSignal): Promise<ResultsPendingReport> {
   return get("/reports/results-pending", {}, signal);
+}
+
+/** GET /reports/results-summary: per course offering with published results, for the latest cycle that has any. */
+export function getResultsSummaryReport(signal?: AbortSignal): Promise<ResultsSummaryReport> {
+  return get("/reports/results-summary", {}, signal);
 }
 
 /** GET /me/duties: the caller's exam duties, upcoming by default; `includePast` adds the past ones. */

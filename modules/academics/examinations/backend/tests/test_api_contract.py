@@ -85,6 +85,14 @@ IMPLEMENTED = {
     "listResults": ("get", "/results"),
     "listMyResults": ("get", "/me/results"),
     "reviseResult": ("post", "/results/{result_id}/revise"),
+    "listHallTickets": ("get", "/hall-tickets"),
+    "issueHallTickets": ("post", "/exam-cycles/{exam_cycle_id}/hall-tickets"),
+    "withholdHallTicket": ("post", "/hall-tickets/{hall_ticket_id}/withhold"),
+    "revokeHallTicket": ("post", "/hall-tickets/{hall_ticket_id}/revoke"),
+    "listMyHallTickets": ("get", "/me/hall-tickets"),
+    "getHallTicketReport": ("get", "/reports/hall-tickets"),
+    "getResultsPendingReport": ("get", "/reports/results-pending"),
+    "getResultsSummaryReport": ("get", "/reports/results-summary"),
 }
 WIDENED = {  # the contract's descriptions: write-all widens write-department
     "createAssessmentScheme",
@@ -114,6 +122,7 @@ WIDENING = {
     "listExamDuties": DUTY_READ_ALL,
     "approveResultsDepartment": "examinations:result:approve-all",
     "listResults": "examinations:result:read-all",
+    "getResultsSummaryReport": "examinations:report:read-all",
 }
 
 

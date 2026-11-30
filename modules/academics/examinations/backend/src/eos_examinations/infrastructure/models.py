@@ -6,7 +6,7 @@ no foreign key leaves this module. academic_period_id, course_offering_id, cours
 This is the foundation: the configuration side of the PRD's data model (cycles, grading and assessment schemes, papers,
 sessions, duties, the offering read model and the audit entry), and the `candidate` table (schema only: nothing writes
 or reads it yet) and the `mark_entry` table. Not here, because they depend on decisions that are not taken
-(docs/reviewer-decisions.md): `hall_ticket`. `student_id` carries the
+(docs/reviewer-decisions.md): none. `student_id` carries the
 canonical `person_id` (decided on issue #325)."""
 
 from __future__ import annotations
@@ -397,6 +397,37 @@ class ResultRow(Base, TenantMixin, TimestampMixin):
     revised_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
 
+class HallTicketRow(Base, TenantMixin, TimestampMixin):
+    """One student's hall ticket for one exam cycle (PRD FR-8). `exam_paper_ids` lists the papers the student is eligible for
+    when it was issued. At most one ticket per student and cycle is current (issued or withheld): a partial unique index
+    enforces it, and a revoked ticket is kept, so issuing again makes a new row. `document_id` is the platform/documents file
+    of the ticket, null until that client exists in packages/sdk. `student_id` carries the canonical `person_id`."""
+
+    __tablename__ = f"{PREFIX}hall_ticket"
+    __table_args__ = (
+        Index(
+            "uq_examinations_hall_ticket_current",
+            "organisation_id",
+            "exam_cycle_id",
+            "student_id",
+            unique=True,
+            postgresql_where=text("status in ('issued', 'withheld')"),
+            sqlite_where=text("status in ('issued', 'withheld')"),
+        ),
+        Index("ix_examinations_hall_ticket_student", "organisation_id", "student_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    exam_cycle_id: Mapped[str] = mapped_column(String(36), ForeignKey(f"{PREFIX}exam_cycle.id"), index=True)
+    student_id: Mapped[str] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(String(20))
+    exam_paper_ids: Mapped[list] = mapped_column(JSON(none_as_null=True), nullable=False)
+    document_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    issued_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+
 class ProcessedEvent(Base, TenantMixin, TimestampMixin):
     """The envelope ids this module has already applied, per organisation: delivery is at-least-once, so a handler
     that finds its event id here does nothing (platform/event-bus/contracts/events.yaml, idempotency)."""
@@ -450,6 +481,7 @@ TABLES = [
         OfferingRef,
         RegistrationRef,
         ResultRow,
+        HallTicketRow,
         ProcessedEvent,
         AuditEntry,
     )
