@@ -51,9 +51,9 @@ def fail(*args, **kwargs):
 def setup(client, org):
     room = Classroom(client, org, students=2)
     planned = room.new_class("2026-11-03T09:05:00+00:00")
-    marking = room.new_class("2026-11-03T08:30:00+00:00")
+    marking = room.new_class("2026-11-03T06:00:00+00:00")
     open_session = room.open(marking["id"])
-    closing = room.new_class("2026-11-03T08:40:00+00:00")
+    closing = room.new_class("2026-11-03T07:00:00+00:00")
     to_close = room.open(closing["id"])
     held, closed = room.held({room.students[0]: "absent"}, "2026-11-03T08:00:00+00:00")
     record = next(
