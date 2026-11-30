@@ -331,7 +331,9 @@ the first thing to correct if Q1 says otherwise (`domain/eligibility.py`, one fu
 
 ## 17. Results workflow (issue #325, decisions D4 and D5)
 
-The state machine is this module's own (Q10: no `platform/workflow`). The rules below are settled here because the PRD does
+**Superseded in part by section 22** (30 Nov 2026): approval now goes through `platform/workflow`; the rows below that name the module-owned
+approval stages (States, Department scope, the approval parts of Cycle status and Retries) describe the retired design. The computation, pass, grade-band,
+publication and revision rules below are unchanged. The state machine was this module's own (Q10: no `platform/workflow`). The rules below are settled here because the PRD does
 not state them; each is one function in `domain/results.py` and the first thing to correct if its owner says otherwise.
 
 | Rule | What the code does | Open with |
@@ -400,3 +402,22 @@ rule that a department head sees only their department.
 | Why pending | `Candidate.pending_reasons` (new, additive) says for each unavailable input why: `threshold_not_configured`, `no_attendance_reading`, `dues_source_not_connected`, `status_not_received`, `status_needs_review` | none |
 | Registration types | Unchanged and explicit (D2, `domain/eligibility.py`): `regular` makes a candidate in a cycle that is not `supplementary`; `supplementary` and `backlog` only in a `supplementary` cycle. Nothing else is inferred | Praveen (Q1, confirmation of the pairing) |
 | Backfill | Statuses of people created before the consumer existed arrive only if student-information republishes them (it has a republish for account links, not for person statuses). Until then such a student has no status and is a manual review, which is the safe outcome | Praveen (a person republish) |
+
+## 22. Results approval through platform/workflow (issue #325; approved direction A, 30 Nov 2026; Q10 confirmed by Himanshu and Faizan)
+
+This replaces the module-owned approval stages of section 17 (D4). There is no competing approval mechanism in the module.
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Submit | `POST /exam-cycles/{id}/results/submit-for-approval` (`submitResultsForApproval`, key `result:submit`) sends the `computed` results of the selected offerings (all when none are named) in **one** workflow request through `eos_core.workflow.submit`: chain `examinations.results`, entity type `examinations.result_set`, entity id a new id for the set, `client_token` the same id, requester the caller. The results become `pending_approval` and carry the set id and the request id (`approval_request_id` on `Result`) | none |
+| Who approves | The chain's steps and approvers (for example a department head, then the organisation) are the organisation's configuration in workflow. This module checks no department and holds no approval key, so **Q13 no longer blocks approval**: it still blocks the department-scoped reads. `result:approve-department` and `result:approve-all` are removed from `permissions.yaml` | Faizan (the department-admin role in workflow chains) |
+| Outcome | The module consumes `workflow.request.approved` and `.rejected`. Only `entity_type = examinations.result_set` is ours; other modules' requests are ignored. Approved: the results still `pending_approval` **in that request** become `approved` with `approved_by` the approver and `approved_at` the event time. Rejected: they return to `computed` (the set and request ids are cleared so they can be recomputed or submitted again); the comments are kept in the audit trail (`exam_result.approval_rejected`, `reason`) | none |
+| Safe redelivery | An outcome that finds nothing pending in its request (a redelivery under another envelope id, a late outcome of an older request, another organisation's request) changes nothing and reports `ignored`. Nothing is approved twice and the audit trail has one entry per change | none |
+| Approval not set up | With no `examinations.results` chain (or a chain with no step), or workflow not wired in the process, the submission answers **409 `approval_not_set_up`** with `details.reason` (`unknown_chain`, `chain_has_no_steps`, `workflow_not_wired`), the chain code and a message starting "Approval not set up". Nothing changes, the results stay `computed` and **publication stays blocked** (nothing is `approved`). An invalid request refused by workflow is not reported as a missing chain | Faizan (creating the chain per organisation) |
+| Publication | Unchanged (`result:publish`): only `approved` results publish. A named offering whose results are not approved answers 409 `invalid_status_transition` | none |
+| Recompute | `pending_approval` results are not recomputed (`results_already_approved`) until a rejection returns them | none |
+| Existing data | **No row is rewritten.** `approved` and `published` rows keep their status, approver and audit trail. A `department_approved` row (a partial approval of the retired flow) keeps who approved it and when, and can be submitted to workflow like a `computed` one. The migration (`ex_0012`) only adds two nullable columns and an index | none |
+| Reports | The results-pending report counts `pending_approval` under `awaiting_approval`, as before | none |
+| Downgrade | Downgrading `ex_0012` drops the two columns; a row left `pending_approval` would need to be returned to `computed` first (its request lives in workflow) | none |
+| Not decided here | A revision of a published result is still done by the key `result:revise` without a workflow request (not asked for). Whether a revision should also be approved is open | Praveen, Himanshu |
+| Operations | Each organisation needs the chain `examinations.results` created in workflow before results can be submitted; until then the module says "Approval not set up". `apps/backend` wires the workflow hook only in the API process; the relay delivers the outcome events | Faizan |

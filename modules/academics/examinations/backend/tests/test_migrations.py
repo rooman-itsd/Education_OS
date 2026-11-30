@@ -33,9 +33,10 @@ def _upgraded():
     return cfg, create_engine(url)
 
 
-def test_the_chain_is_ex_0001_to_ex_0011_with_one_head():
+def test_the_chain_is_ex_0001_to_ex_0012_with_one_head():
     script = ScriptDirectory.from_config(_config("sqlite://"))
-    assert script.get_heads() == ["ex_0011"]
+    assert script.get_heads() == ["ex_0012"]
+    assert script.get_revision("ex_0012").down_revision == "ex_0011"
     assert script.get_revision("ex_0011").down_revision == "ex_0010"
     assert script.get_revision("ex_0010").down_revision == "ex_0009"
     assert script.get_revision("ex_0009").down_revision == "ex_0008"
@@ -716,6 +717,7 @@ def test_ex_0008_creates_only_the_result_table_and_downgrades_cleanly():
             f"ix_{RESULT}_organisation_id",
             f"ix_{RESULT}_cycle",
             f"ix_{RESULT}_student",
+            f"ix_{RESULT}_approval_set_id",  # ex_0012
         }
     command.downgrade(cfg, "ex_0007")
     with engine.connect() as conn:
@@ -832,3 +834,23 @@ def test_ex_0011_creates_only_the_person_status_table_and_downgrades_cleanly():
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
         assert PERSON_STATUS in inspect(conn).get_table_names()
+
+
+# ------------------------------------------------------------------------------------------ ex_0012: result approval request
+
+
+def test_ex_0012_adds_only_two_nullable_columns_and_an_index_and_changes_no_row():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, RESULT)
+        assert columns["approval_set_id"]["nullable"] and columns["approval_request_id"]["nullable"]
+        assert f"ix_{RESULT}_approval_set_id" in {i["name"] for i in inspect(conn).get_indexes(RESULT)}
+    command.downgrade(cfg, "ex_0011")
+    with engine.connect() as conn:
+        columns = _columns(conn, RESULT)
+        assert "approval_set_id" not in columns and "approval_request_id" not in columns
+        assert "grade" in columns  # nothing else went
+        assert RESULT in inspect(conn).get_table_names()
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert "approval_set_id" in _columns(conn, RESULT)

@@ -1,5 +1,5 @@
-"""The results workflow (decision D4, FR-13 to FR-17): computeResults, approveResultsDepartment, approveResults,
-publishResults, listResults, listMyResults and reviseResult. Candidates and marks are written through the model, because
+"""The results flow (FR-13 to FR-17; approval through platform/workflow, approved direction A): computeResults,
+submitResultsForApproval, publishResults, listResults, listMyResults and reviseResult. Candidates and marks are written through the model, because
 nothing in the tests needs the whole marks pipeline to prepare them; the papers are locked with `set_row`. The clock is
 frozen at 2026-11-05 (conftest.py)."""
 
@@ -27,6 +27,9 @@ from conftest import (  # noqa: E402
     set_row,
     uid,
 )
+from eos_core import workflow as core_workflow  # noqa: E402
+from eos_examinations.application.consumers import WORKFLOW_APPROVED, WORKFLOW_REJECTED  # noqa: E402
+from eos_examinations.domain import results as rs  # noqa: E402
 from eos_examinations.infrastructure import repository as repo  # noqa: E402
 from eos_examinations.infrastructure.models import (  # noqa: E402
     CandidateRow,
@@ -37,6 +40,7 @@ from eos_examinations.infrastructure.models import (  # noqa: E402
     ResultRow,
 )
 from test_api_contract import SCHEMAS, check, operation  # noqa: E402
+from test_consumers import deliver  # noqa: E402
 
 D = Decimal
 
@@ -126,10 +130,36 @@ def by_student(rows: list[dict]) -> dict[str, dict]:
     return {r["student_id"]: r for r in rows}
 
 
-def through_approval(client, h, cycle, *offerings) -> None:
+def submit(client, h, cycle, *offerings, status=200):
     body = {"course_offering_ids": list(offerings)} if offerings else None
-    ok(client.post(url(cycle, "approve-department"), json=body, headers=h))
-    ok(client.post(url(cycle, "approve"), json=body, headers=h))
+    return ok(client.post(url(cycle, "submit-for-approval"), json=body, headers=h), status)
+
+
+def outcome(org_id: str, workflow, request_id: str, *, approved: bool = True, by: str | None = None, **envelope) -> str:
+    """The event platform/workflow publishes when the request is decided, delivered the way the relay does."""
+    call = workflow.call(request_id)
+    payload = {
+        "request_id": request_id,
+        "chain_id": uid(),
+        "chain_code": call["chain_code"],
+        "entity_type": call["entity_type"],
+        "entity_id": call["entity_id"],
+        ("approved_by" if approved else "rejected_by"): by or uid(),
+        "comments": "looks right" if approved else "recheck the grace marks",
+    }
+    if not approved:
+        payload.update(step_order=1, step_name="Department head")
+    return deliver(org_id, WORKFLOW_APPROVED if approved else WORKFLOW_REJECTED, payload, **envelope)
+
+
+def through_approval(client, h, cycle, *offerings) -> None:
+    """Submit the results to (the fake) workflow and deliver its approval, as the approvers of the chain would."""
+    summary = submit(client, h, cycle, *offerings)
+    outcome(cycle["organisation_id"], core_workflow_fake(), summary["approval_request_id"])
+
+
+def core_workflow_fake():
+    return core_workflow.hooks.submit.__self__
 
 
 # ---------------------------------------------------------------- compute
@@ -256,23 +286,26 @@ def test_recomputing_replaces_computed_results_in_place_and_drops_students_who_l
     assert [r["student_id"] for r in superseded] == [leaves]  # kept, not deleted
 
 
-def test_results_that_are_already_approved_are_not_recomputed(client, org, h, cycle):
+def test_results_that_are_submitted_or_approved_are_not_recomputed(client, org, h, cycle, workflow):
     o = offering(client, org, h, cycle, [(uid(), 50, 50)])
     compute(client, h, cycle)
-    ok(client.post(url(cycle, "approve-department"), headers=h))
+    request = submit(client, h, cycle)["approval_request_id"]
     again = compute(client, h, cycle)
     assert again["skipped"] == [{"course_offering_id": o["id"], "reason": "results_already_approved"}]
-    assert results(client, h, cycle)[0]["status"] == "department_approved"
+    assert results(client, h, cycle)[0]["status"] == "pending_approval"
+    outcome(org.id, workflow, request)
+    assert compute(client, h, cycle)["skipped"][0]["reason"] == "results_already_approved"
+    assert results(client, h, cycle)[0]["status"] == "approved"
 
 
 def test_the_cycle_must_be_in_evaluation(client, org, h, cycle):
     offering(client, org, h, cycle, [(uid(), 50, 50)])
     set_row(org.id, ExamCycleRow, cycle["id"], status="in_progress")
-    for action in ("compute", "approve-department", "approve", "publish"):
+    for action in ("compute", "submit-for-approval", "publish"):
         body = err(client.post(url(cycle, action), headers=h), 409, "cycle_not_in_evaluation")
         assert body["details"]["status"] == "in_progress", action
     set_row(org.id, ExamCycleRow, cycle["id"], status="results_published")
-    for action in ("compute", "approve-department", "approve"):
+    for action in ("compute", "submit-for-approval"):
         err(client.post(url(cycle, action), headers=h), 409, "cycle_results_published")
     assert ok(client.post(url(cycle, "publish"), headers=h))["results"] == 0  # a retried publication is not a conflict
     set_row(org.id, ExamCycleRow, cycle["id"], status="closed")
@@ -294,57 +327,85 @@ def _code(client, h, cycle, body) -> str:
 # ---------------------------------------------------------------- approval and publication
 
 
-def test_the_stages_run_in_order_and_each_records_who_and_when(client, org, h, cycle):
-    s = uid()
+def test_results_go_through_workflow_and_nothing_is_published_before_it_approves(client, org, h, cycle, workflow):
+    s, approver = uid(), uid()
     o = offering(client, org, h, cycle, [(s, 50, 50)])
     compute(client, h, cycle)
     err(
-        client.post(url(cycle, "approve"), json={"course_offering_ids": [o["id"]]}, headers=h),
-        409,
-        "invalid_status_transition",
-    )
-    err(
         client.post(url(cycle, "publish"), json={"course_offering_ids": [o["id"]]}, headers=h),
         409,
         "invalid_status_transition",
     )
-    department = ok(client.post(url(cycle, "approve-department"), headers=h))
-    assert department == {"exam_cycle_id": cycle["id"], "course_offerings": 1, "results": 1}
-    assert results(client, h, cycle)[0]["status"] == "department_approved"
-    err(
-        client.post(url(cycle, "publish"), json={"course_offering_ids": [o["id"]]}, headers=h),
-        409,
-        "invalid_status_transition",
+    summary = submit(client, h, cycle)
+    assert summary["course_offerings"] == 1 and summary["results"] == 1 and summary["approval_request_id"]
+    [call] = workflow.calls
+    assert (call["chain_code"], call["entity_type"], call["organisation_id"]) == (
+        "examinations.results",
+        "examinations.result_set",
+        org.id,
     )
-    approved = ok(client.post(url(cycle, "approve"), headers=h))
-    assert approved["results"] == 1
+    assert call["requested_by"] and call["client_token"] == call["entity_id"]
+    assert call["context"] == {"exam_cycle_id": cycle["id"], "course_offerings": 1, "results": 1}
     row = results(client, h, cycle)[0]
-    assert row["status"] == "approved" and row["approved_by"] is not None and row["published_at"] is None
+    assert row["status"] == "pending_approval" and row["approval_request_id"] == summary["approval_request_id"]
+    err(
+        client.post(url(cycle, "publish"), json={"course_offering_ids": [o["id"]]}, headers=h),
+        409,
+        "invalid_status_transition",
+    )  # still pending: publication stays blocked
+    assert outcome(org.id, workflow, summary["approval_request_id"], by=approver) == "applied"
+    row = results(client, h, cycle)[0]
+    assert row["status"] == "approved" and row["approved_by"] == approver and row["published_at"] is None
     with session_for(org.id) as db:
-        stored = db.get(ResultRow, row["id"])
-        assert stored.department_approved_by and stored.department_approved_at and stored.approved_at
-    published = ok(client.post(url(cycle, "publish"), headers=h))
-    assert published["results"] == 1
+        assert db.get(ResultRow, row["id"]).approved_at is not None
+    assert ok(client.post(url(cycle, "publish"), headers=h))["results"] == 1
     assert results(client, h, cycle)[0]["status"] == "published"
     assert sorted(e.action for e in audit_entries(org.id, row["id"])) == sorted(
-        ["exam_result.department_approved", "exam_result.approved", "exam_result.published"]
+        ["exam_result.submitted_for_approval", "exam_result.approved", "exam_result.published"]
     )
 
 
-def test_a_retry_changes_nothing_and_says_so(client, org, h, cycle):
+def test_a_rejection_returns_the_results_to_computed_to_be_recomputed_or_submitted_again(
+    client, org, h, cycle, workflow
+):
+    o = offering(client, org, h, cycle, [(uid(), 50, 50)])
+    compute(client, h, cycle)
+    first = submit(client, h, cycle)["approval_request_id"]
+    assert outcome(org.id, workflow, first, approved=False) == "applied"
+    row = results(client, h, cycle)[0]
+    assert row["status"] == "computed" and row["approval_request_id"] is None
+    with session_for(org.id) as db:
+        assert db.get(ResultRow, row["id"]).approval_set_id is None
+    assert [e.action for e in audit_entries(org.id, row["id"]) if e.action == "exam_result.approval_rejected"]
+    reasons = [e.reason for e in audit_entries(org.id, row["id"]) if e.action == "exam_result.approval_rejected"]
+    assert reasons == ["recheck the grace marks"]  # the approver's comment is kept
+    assert compute(client, h, cycle)["course_offerings"] == 1  # it can be recomputed
+    second = submit(client, h, cycle)["approval_request_id"]
+    assert second != first and len(workflow.calls) == 2
+    # the late outcome of the first request does not touch the second submission
+    assert outcome(org.id, workflow, first) == "ignored"
+    assert results(client, h, cycle)[0]["status"] == "pending_approval"
+    assert outcome(org.id, workflow, second) == "applied"
+    assert results(client, h, cycle)[0]["status"] == "approved"
+    assert o["id"]
+
+
+def test_a_retry_changes_nothing_and_says_so(client, org, h, cycle, workflow):
     o = offering(client, org, h, cycle, [(uid(), 50, 50)])
     compute(client, h, cycle)
     named = {"course_offering_ids": [o["id"]]}
-    ok(client.post(url(cycle, "approve-department"), json=named, headers=h))
-    again = ok(client.post(url(cycle, "approve-department"), json=named, headers=h))
-    assert again["results"] == 0 and again["skipped"] == [
-        {"course_offering_id": o["id"], "reason": "already_department_approved"}
-    ]
-    assert ok(client.post(url(cycle, "approve-department"), headers=h))["results"] == 0  # nothing named: nothing to do
+    request = ok(client.post(url(cycle, "submit-for-approval"), json=named, headers=h))["approval_request_id"]
+    again = ok(client.post(url(cycle, "submit-for-approval"), json=named, headers=h))
+    assert again["results"] == 0 and "approval_request_id" not in again
+    assert again["skipped"] == [{"course_offering_id": o["id"], "reason": "already_pending_approval"}]
+    assert ok(client.post(url(cycle, "submit-for-approval"), headers=h))["results"] == 0  # nothing named: nothing to do
+    assert len(workflow.calls) == 1  # one request, however often it is asked for
     through = len(audit_entries(org.id))
-    ok(client.post(url(cycle, "approve-department"), json=named, headers=h))
+    ok(client.post(url(cycle, "submit-for-approval"), json=named, headers=h))
     assert len(audit_entries(org.id)) == through  # and nothing is audited twice
-    ok(client.post(url(cycle, "approve"), headers=h))
+    assert outcome(org.id, workflow, request) == "applied"
+    assert outcome(org.id, workflow, request, event_id=uid()) == "ignored"  # a redelivery under a new envelope id
+    assert len(audit_entries(org.id)) == through + 1  # the approval was audited once
     ok(client.post(url(cycle, "publish"), headers=h))
     events = outbox("examinations.result.published", org.id)
     again = ok(client.post(url(cycle, "publish"), json=named, headers=h))
@@ -352,12 +413,91 @@ def test_a_retry_changes_nothing_and_says_so(client, org, h, cycle):
     assert len(outbox("examinations.result.published", org.id)) == len(events) == 1  # not published twice
 
 
-def test_a_department_head_alone_cannot_approve_or_read_the_organisations_results(client, org, h, cycle):
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (core_workflow.WorkflowRefusedError(core_workflow.UNKNOWN_CHAIN, "no chain"), "unknown_chain"),
+        (core_workflow.WorkflowRefusedError(core_workflow.CHAIN_HAS_NO_STEPS, "no steps"), "chain_has_no_steps"),
+        (core_workflow.WorkflowUnavailableError("not wired"), "workflow_not_wired"),
+    ],
+)
+def test_without_an_approval_chain_the_submission_says_approval_is_not_set_up_and_changes_nothing(
+    client, org, h, cycle, workflow, failure, reason
+):
+    named = {"course_offering_ids": [offering(client, org, h, cycle, [(uid(), 50, 50)])["id"]]}
+    compute(client, h, cycle)
+    workflow.refuse = failure
+    before = len(audit_entries(org.id))
+    body = err(client.post(url(cycle, "submit-for-approval"), headers=h), 409, "approval_not_set_up")
+    assert body["message"].startswith("Approval not set up")
+    assert body["details"] == {"reason": reason, "chain_code": "examinations.results"}
+    assert results(client, h, cycle)[0]["status"] == "computed" and len(audit_entries(org.id)) == before
+    err(
+        client.post(url(cycle, "publish"), json=named, headers=h), 409, "invalid_status_transition"
+    )  # publication stays blocked
+    workflow.refuse = None  # the administrator creates the chain: the same results can now be submitted
+    assert submit(client, h, cycle)["results"] == 1
+
+
+def test_a_refusal_for_an_invalid_request_is_not_reported_as_a_missing_chain(client, org, h, cycle, workflow):
+    offering(client, org, h, cycle, [(uid(), 50, 50)])
+    compute(client, h, cycle)
+    workflow.refuse = core_workflow.WorkflowRefusedError(core_workflow.INVALID_REQUEST, "title too long")
+    with pytest.raises(core_workflow.WorkflowRefusedError):
+        client.post(url(cycle, "submit-for-approval"), headers=h)
+    workflow.refuse = None
+    assert results(client, h, cycle)[0]["status"] == "computed"
+
+
+def test_another_modules_workflow_request_is_not_ours_and_a_malformed_outcome_is_refused(client, org, h, cycle):
+    offering(client, org, h, cycle, [(uid(), 50, 50)])
+    compute(client, h, cycle)
+    foreign = {"request_id": uid(), "chain_id": uid(), "chain_code": "leave.requests", "entity_type": "leave.request"}
+    assert deliver(org.id, WORKFLOW_APPROVED, {**foreign, "entity_id": uid(), "approved_by": uid()}) == "ignored"
+    ours = {**foreign, "entity_type": rs.WORKFLOW_ENTITY_TYPE}
+    assert (
+        deliver(org.id, WORKFLOW_APPROVED, {**ours, "entity_id": uid(), "approved_by": uid()}) == "ignored"
+    )  # no such set
+    for bad in (
+        {**ours, "entity_id": "x", "approved_by": uid()},
+        {**ours, "entity_id": uid()},
+        {**ours, "approved_by": uid()},
+    ):
+        with pytest.raises(ValueError):
+            deliver(org.id, WORKFLOW_APPROVED, bad)
+    assert results(client, h, cycle)[0]["status"] == "computed"
+
+
+def test_an_outcome_of_another_organisation_never_changes_this_ones_results(client, org, other_org, h, cycle, workflow):
+    offering(client, org, h, cycle, [(uid(), 50, 50)])
+    compute(client, h, cycle)
+    request = submit(client, h, cycle)["approval_request_id"]
+    assert outcome(other_org.id, workflow, request) == "ignored"  # the same request id and set, in another organisation
+    assert results(client, h, cycle)[0]["status"] == "pending_approval"
+
+
+def test_results_the_retired_department_stage_left_are_submitted_like_computed_ones(client, org, h, cycle, workflow):
+    o = offering(client, org, h, cycle, [(uid(), 50, 50)])
+    compute(client, h, cycle)
+    row = results(client, h, cycle)[0]
+    with session_for(org.id) as db:  # what the retired first stage wrote
+        stored = db.get(ResultRow, row["id"])
+        stored.status, stored.department_approved_by, stored.department_approved_at = "department_approved", uid(), NOW
+        db.commit()
+    assert submit(client, h, cycle)["results"] == 1
+    with session_for(org.id) as db:
+        stored = db.get(ResultRow, row["id"])
+        assert stored.status == "pending_approval" and stored.department_approved_by and stored.department_approved_at
+    assert o["id"]
+
+
+def test_a_department_head_alone_cannot_submit_or_read_the_organisations_results(client, org, h, cycle):
     offering(client, org, h, cycle, [(uid(), 50, 50)])
     compute(client, h, cycle)
     _, head = org.user(HEAD)
-    err(client.post(url(cycle, "approve-department"), headers=head), 403, "forbidden")  # Q13: no known department
-    err(client.post(url(cycle, "approve"), headers=head), 403, "forbidden")
+    err(
+        client.post(url(cycle, "submit-for-approval"), headers=head), 403, "forbidden"
+    )  # approval is the chain's, no key here
     err(client.get(f"{BASE}/results", headers=head), 403, "forbidden")
     assert results(client, h, cycle)[0]["status"] == "computed"
     _, faculty = org.user(FACULTY)
@@ -596,25 +736,26 @@ def test_no_result_row_is_ever_deleted(client, org, h, cycle):
         assert len(list(db.scalars(repo.q(db, ResultRow)))) >= 2
 
 
-def test_the_controller_is_the_role_that_runs_every_stage(client, org, h, cycle):
-    # the stages are keyed by the contract's permissions; the controller holds them all (permissions.yaml)
+def test_the_controller_is_the_role_that_runs_every_step(client, org, h, cycle, workflow):
+    # the steps are keyed by the contract's permissions; the controller holds them all (permissions.yaml)
     _, controller = org.user(CONTROLLER)
     offering(client, org, h, cycle, [(uid(), 50, 50)])
     assert compute(client, controller, cycle)["results"] == 1
-    assert ok(client.post(url(cycle, "approve-department"), headers=controller))["results"] == 1
-    assert ok(client.post(url(cycle, "approve"), headers=controller))["results"] == 1
+    summary = ok(client.post(url(cycle, "submit-for-approval"), headers=controller))
+    assert summary["results"] == 1
+    outcome(org.id, workflow, summary["approval_request_id"])  # the chain's approvers decide, not the controller
     assert ok(client.post(url(cycle, "publish"), headers=controller))["results"] == 1
 
 
-def test_the_bodies_and_errors_match_the_contract(client, org, h, cycle):
+def test_the_bodies_and_errors_match_the_contract(client, org, h, cycle, workflow):
     s = uid()
     offering(client, org, h, cycle, [(s, 50, 50)])
-    for operation_id, call in (
-        ("computeResults", client.post(url(cycle, "compute"), headers=h)),
-        ("approveResultsDepartment", client.post(url(cycle, "approve-department"), headers=h)),
-        ("approveResults", client.post(url(cycle, "approve"), headers=h)),
-        ("publishResults", client.post(url(cycle, "publish"), headers=h)),
-    ):
+    calls = [("computeResults", client.post(url(cycle, "compute"), headers=h))]
+    submitted = client.post(url(cycle, "submit-for-approval"), headers=h)
+    calls.append(("submitResultsForApproval", submitted))
+    outcome(org.id, workflow, submitted.json()["approval_request_id"])
+    calls.append(("publishResults", client.post(url(cycle, "publish"), headers=h)))
+    for operation_id, call in calls:
         assert call.status_code == 200, (operation_id, call.text)
         check(call.json(), SCHEMAS["ResultActionSummary"])
         assert "200" in operation(operation_id)["responses"]
@@ -631,7 +772,7 @@ def test_the_bodies_and_errors_match_the_contract(client, org, h, cycle):
         (client.post(url(cycle, "compute"), headers=org.user(FACULTY)[1]), 403, None),
         (client.post(f"{BASE}/exam-cycles/{uid()}/results/compute", headers=h), 404, "computeResults"),
         (client.post(url(cycle, "compute"), json={"x": 1}, headers=h), 400, "computeResults"),
-        (client.post(url(cycle, "approve"), headers=org.user(HEAD)[1]), 403, "approveResults"),
+        (client.post(url(cycle, "submit-for-approval"), headers=org.user(HEAD)[1]), 403, "submitResultsForApproval"),
         (client.post(f"{BASE}/results/{row['id']}/revise", json=_fix(60), headers=h), 409, "reviseResult"),
         (client.post(f"{BASE}/results/{revised.json()['id']}/revise", json=_fix(500), headers=h), 422, "reviseResult"),
     ):

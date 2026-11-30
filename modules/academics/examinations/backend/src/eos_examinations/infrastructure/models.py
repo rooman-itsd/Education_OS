@@ -393,7 +393,8 @@ class ResultRow(Base, TenantMixin, TimestampMixin):
     """One student's result in one course offering and exam cycle, one row per version (PRD FR-13 to FR-17). A revision adds
     a row with the next `version` and turns the previous one `superseded`; no row is deleted. `components` holds the
     contract's ComponentScore list as computed. `student_id` carries the canonical `person_id`. Status runs
-    computed, department_approved, approved, published (decision D4), or superseded."""
+    computed, pending_approval (in platform/workflow), approved, published, or superseded (`department_approved` is
+    legacy, from the retired module-owned approval)."""
 
     __tablename__ = f"{PREFIX}result"
     __table_args__ = (
@@ -421,6 +422,9 @@ class ResultRow(Base, TenantMixin, TimestampMixin):
     passed: Mapped[bool] = mapped_column(Boolean)
     status: Mapped[str] = mapped_column(String(20))
     computed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # The platform/workflow request the result was submitted in (its `examinations.result_set` id and the request id).
+    approval_set_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    approval_request_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     department_approved_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     department_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by: Mapped[str | None] = mapped_column(String(36), nullable=True)

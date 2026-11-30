@@ -79,8 +79,7 @@ IMPLEMENTED = {
     "moderateMarks": ("post", "/papers/{exam_paper_id}/moderation"),
     "lockMarks": ("post", "/papers/{exam_paper_id}/lock"),
     "computeResults": ("post", "/exam-cycles/{exam_cycle_id}/results/compute"),
-    "approveResultsDepartment": ("post", "/exam-cycles/{exam_cycle_id}/results/approve-department"),
-    "approveResults": ("post", "/exam-cycles/{exam_cycle_id}/results/approve"),
+    "submitResultsForApproval": ("post", "/exam-cycles/{exam_cycle_id}/results/submit-for-approval"),
     "publishResults": ("post", "/exam-cycles/{exam_cycle_id}/results/publish"),
     "listResults": ("get", "/results"),
     "listMyResults": ("get", "/me/results"),
@@ -109,9 +108,8 @@ PAPER_READ_OPERATIONS = {
     "listCandidates",
     "determineEligibility",
     "overrideCandidateEligibility",
-    "approveResultsDepartment",
-    "approveResults",
     "listResults",
+    "submitResultsForApproval",
 }  # declare a 403 (D6; the schedule is the caller own; the candidates are the controller's)
 DUTY_READ_ALL = "examinations:duty:read-all"
 # The wider key an operation also accepts (the contract's descriptions name it): the route's keys are x-permission plus it.
@@ -120,7 +118,6 @@ WIDENING = {
     "replaceAssessmentScheme": WRITE_ALL,
     "activateAssessmentScheme": WRITE_ALL,
     "listExamDuties": DUTY_READ_ALL,
-    "approveResultsDepartment": "examinations:result:approve-all",
     "listResults": "examinations:result:read-all",
     "getResultsSummaryReport": "examinations:report:read-all",
 }
@@ -571,11 +568,11 @@ def _all_operations():
 
 
 def test_every_operation_declares_401_and_answers_it(client):
-    """All 53 operations need a signed-in caller: the contract declares the 401 (the shared Unauthorized response, whose body
+    """All 52 operations need a signed-in caller: the contract declares the 401 (the shared Unauthorized response, whose body
     is the platform's `{"detail": ...}`) and the API answers it with no token, a token that is not a bearer one, and a
     token that does not verify. A 403 stays for a signed-in caller without the permission (tested per operation)."""
     operations = list(_all_operations())
-    assert len(operations) == 53
+    assert len(operations) == 52
     assert CONTRACT["components"]["responses"]["Unauthorized"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/AuthenticationError"
     }
