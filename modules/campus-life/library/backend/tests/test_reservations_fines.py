@@ -145,4 +145,8 @@ def test_the_relay_finds_library_s_consumer():
 
     found = {e.name: e.value for e in entry_points(group="eos.event_consumers")}
     assert found.get("library") == "eos_library.application.consumers:CONSUMERS"
-    assert set(CONSUMERS) == {"fees-accounts.invoice.paid"}
+    assert set(CONSUMERS) == {
+        "fees-accounts.invoice.paid",
+        "identity.user.erased",
+        "student-information.person.erased",
+    }

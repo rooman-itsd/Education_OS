@@ -22,7 +22,14 @@ loans and RFID gates (later integrations), reading-room seat booking (facility-b
 - Events: [contracts/events.yaml](contracts/events.yaml)
 - Permissions: [contracts/permissions.yaml](contracts/permissions.yaml)
 - Dashboard widget: `library.loans` (Student dashboard), exported from `frontend/src/widgets/index.ts`
-- Consumes: `fees-accounts.invoice.paid` (a fine invoiced in fees-accounts and paid there is marked paid here)
+- Consumes: `fees-accounts.invoice.paid` (a fine invoiced in fees-accounts and paid there is marked paid here),
+  `identity.user.erased` and `student-information.person.erased` (erasure, below)
+- Erasure and export (DPDP, ADR-0009): the member's name becomes "Erased person" and the block reason is removed
+  (the person id, category and blocked flag stay, since fines and loans refer to them); loans lose the damage note and
+  fines the waiver reason, but keep dates, copy, rates, amounts, status and receipt reference (the copy's history and
+  the accounts); reservations are deleted, and a copy held for one goes to the next member waiting, or is available;
+  audit entries hold ids and actions only and stay. `personal_data.PERSON_DATA` (entry point `eos.person_data`) exports
+  the person's rows from all nine tables.
 
 ## Dependencies
 See `module.yaml`. This module must not import code from any other module under `modules/`.

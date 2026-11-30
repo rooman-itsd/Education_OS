@@ -17,6 +17,10 @@ test = ["pytest>=8", "httpx>=0.27", "eos-testing"]
 [project.entry-points."eos.event_consumers"]
 library = "eos_library.application.consumers:CONSUMERS"
 
+# platform/tenancy's per-person export finds what this module holds about a person here (ADR-0009).
+[project.entry-points."eos.person_data"]
+library = "eos_library.personal_data:PERSON_DATA"
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
