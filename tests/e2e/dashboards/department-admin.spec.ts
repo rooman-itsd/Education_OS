@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { COURSE, get, post, seedScheduledClass, seedTeaching, type ScheduledClassData, type TeachingData } from "./faculty-data";
 import { addUser, organisationAdmin, type DashboardUser } from "./organisation";
 import { created, expectBody, probe, shipped, signIn, waitingFor, widget, type LayoutWidget } from "./widgets";
 
@@ -10,13 +11,9 @@ import { created, expectBody, probe, shipped, signIn, waitingFor, widget, type L
  * - always: a department-admin user signs in and lands on their dashboard;
  * - for every widget whose module is enabled and exports it: the panel renders by its registered title and shows
  *   its empty state, or says its data is not available while the backend is missing;
- * - widgets of modules not enabled or not built yet are skipped, naming the module and the sprint batch.
- *
- * timetable-attendance.department-attendance, examinations.results-summary and academic-management.faculty-load (#466) are built and
- * checked like any shipped widget; workflow.approvals-pending and reporting.department-reports exist but their
- * platform services stay disabled until the remediation PRs of #317 merge. Until then this spec asserts the layout and
- * the sign-in, and each skip names what is missing — which is the point: it fails the day one of them ships
- * broken, rather than silently passing.
+ * - data journeys populate workflow approvals, reporting definitions, academic-management faculty load, and
+ *   timetable-attendance sessions. department-attendance (PRD Q9) and examinations.results-summary (PRD Q13) wait on
+ *   platform/identity carrying the caller's department_id before scoped department-admin calls return items.
  *
  * Loading states are covered by the modules' unit tests, not here. Permission-based hiding is not covered:
  * apps/frontend/src/App.tsx passes permissions="all" to the dashboard for now, so a widget whose API refuses
@@ -209,11 +206,77 @@ test.describe("with workflow and reporting data", () => {
   });
 });
 
-test.fixme("academic-management.faculty-load shows the teaching load of the department's faculty", async () => {
-  // modules/academics/academic-management (#466). Needs an active term, offerings and faculty assignments; the
-  // widget's own tests cover the list, this journey covers the empty and "no active term" states.
-});
+test.describe("with academic term, faculty load and attendance data", () => {
+  let data: TeachingData;
+  let timetable: ScheduledClassData;
+  let departmentId: string;
 
-test.fixme("timetable-attendance.department-attendance shows this week's attendance for the department", async () => {
-  // modules/academics/timetable-attendance (sprint batch #325); the module is a scaffold today.
+  test.beforeAll(async ({ request }) => {
+    const seededAdmin = await organisationAdmin(request, { academyType: "engineering-college" });
+    const faculty = await addUser(request, seededAdmin, "faculty");
+    data = await seedTeaching(request, seededAdmin, faculty);
+    timetable = await seedScheduledClass(request, seededAdmin, data);
+
+    const courses = await get<{ items: { code: string; department_id: string }[] }>(
+      request,
+      data.hod,
+      "/api/v1/academic-management/courses",
+    );
+    const course = courses.items.find((c) => c.code === COURSE.code);
+    expect(course?.department_id).toBeTruthy();
+    departmentId = course!.department_id;
+
+    const TA = "/api/v1/timetable-attendance";
+    const asFaculty = { Authorization: `Bearer ${data.faculty.token}` };
+    const opened = await post<{ id: string }>(
+      request,
+      data.faculty,
+      `${TA}/scheduled-classes/${timetable.scheduledClass.id}/attendance-session`,
+    );
+    const markRes = await request.put(`${TA}/attendance-sessions/${opened.id}/records`, {
+      headers: asFaculty,
+      data: {
+        records: [
+          { student_id: data.students[0]!.id, status: "present" },
+          { student_id: data.students[1]!.id, status: "absent" },
+        ],
+      },
+    });
+    expect(markRes.ok(), await markRes.text()).toBeTruthy();
+    await post(request, data.faculty, `${TA}/attendance-sessions/${opened.id}/close`);
+  });
+
+  test("academic-management.faculty-load shows the teaching load of the department's faculty", async ({ page }) => {
+    await signIn(page, data.hod);
+    const panel = widget(page, "Faculty load");
+    await expect(panel.getByText("No active term")).toHaveCount(0);
+    await expect(panel).toContainText("E2E faculty");
+    await expect(panel).toContainText("1 offering");
+    await expect(panel).toContainText("4 h");
+  });
+
+  test("timetable-attendance.department-attendance reflects the active term and closed-session attendance", async ({ page, request }) => {
+    await signIn(page, data.hod);
+    const panel = widget(page, "Department attendance");
+    // Once a term is active, department-admin hits PRD Q9 (department_unknown) rather than "No active term".
+    await expect(panel.getByText("No active term")).toHaveCount(0);
+    await expect(panel).toContainText("Your department is not known yet");
+
+    // With read-all + department_id, the report reflects the closed attendance session (1 class held, 50% attendance).
+    const report = await get<{
+      overall_percentage: number;
+      items: { course_code: string; section_code: string; classes_held: number; average_percentage: number }[];
+    }>(
+      request,
+      timetable.timetableAdmin,
+      `/api/v1/timetable-attendance/reports/department-attendance?department_id=${departmentId}`,
+    );
+    expect(report.overall_percentage).toBe(50);
+    expect(report.items).toHaveLength(1);
+    expect([report.items[0]!.course_code, report.items[0]!.section_code, report.items[0]!.classes_held]).toEqual([
+      COURSE.code,
+      "A",
+      1,
+    ]);
+  });
 });
