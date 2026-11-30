@@ -12,6 +12,7 @@ All notable changes to this module. Follows Keep a Changelog, semver per module.
   carries the administrator as actor and a new `self_service` flag (false for a super admin's export). Files stay
   document references, as in the super admin's export. Migration `tenancy_0005` adds `last_self_export_at` to
   `tenancy_organisation`. Contract 0.5.0 (additive).
+- `active_organisation_ids` is published on the `eos.active_organisations` entry point (the ids of organisations with status `active`), for platform/scheduler's default schedules. Test: `test_organisation_timezone.py`.
 - The organisation's IANA time zone (decision D1): migration `tenancy_0004` adds `tenancy_organisation.timezone` (nullable, no default, no row
   changed). `PATCH /organisation` (permission `tenancy:organisation:manage`) sets or clears it with `{"timezone": "Asia/Kolkata"}`; any name
   that is not an IANA zone is a 400, and the contract's `name`, `logo_document_id` and `settings` are refused until they are built. It is

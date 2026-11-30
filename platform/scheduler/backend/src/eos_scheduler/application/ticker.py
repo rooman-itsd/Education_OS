@@ -17,14 +17,16 @@ from datetime import datetime, timedelta
 
 from eos_core.db import SessionLocal, utcnow
 from eos_core.events import publish
+from eos_core.organisation import OrganisationTimezoneUnavailableError, organisation_timezone
 from eos_core.tenant import platform_scope
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..domain.cron import Cron
-from ..domain.models import Run, Schedule, SeededDefault
+from ..domain.models import Run, Schedule, SeededDefault, SeededOrganisationDefault
 from ..infrastructure.config import SchedulerConfig
+from . import organisations
 from .jobs import Job
 
 log = logging.getLogger("eos.scheduler")
@@ -85,6 +87,51 @@ def running_run(db: Session, schedule: Schedule) -> Run | None:
     return db.scalar(select(Run).where(Run.schedule_id == schedule.id, Run.status == "running").limit(1))
 
 
+def seed_organisation(db: Session, organisation_id: str, jobs: dict[str, Job], *, catch_up: str, now: datetime) -> int:
+    """Create the default schedule of every organisation-scoped job that ships a `default_cron`, for one organisation, once.
+
+    Idempotent: "seeded" is recorded in `scheduler_seeded_organisation_default` (job, organisation) before the schedule is made,
+    so concurrent callers create one, a default the organisation deleted is not re-created, and an organisation that already has
+    a schedule for the job (an operator made it first) keeps only that one. The schedule's time zone is the organisation's IANA
+    zone (`eos_core.organisation`), or UTC when it has none or the lookup is unavailable: the cadence of these jobs is every few
+    minutes, which no zone changes, so UTC is a safe fallback and not a guess about wall-clock time. The caller commits."""
+    wanted = [j for j in jobs.values() if j.scope == "organisation" and j.default_cron and j.idempotent]
+    if not wanted:
+        return 0
+    try:
+        zone = organisation_timezone(db, organisation_id) or "UTC"
+    except OrganisationTimezoneUnavailableError:
+        zone = "UTC"
+    created = 0
+    for job in wanted:
+        try:
+            with db.begin_nested():
+                db.add(SeededOrganisationDefault(job=job.key, organisation_id=organisation_id, seeded_at=now))
+                db.flush()
+        except IntegrityError:
+            continue  # seeded before, by this scheduler or another, or by the activation consumer
+        if db.scalar(
+            select(Schedule.id).where(Schedule.job == job.key, Schedule.organisation_id == organisation_id).limit(1)
+        ):
+            continue  # an operator scheduled it first
+        schedule = Schedule(
+            organisation_id=organisation_id,
+            job=job.key,
+            scope="organisation",
+            cron=job.default_cron,
+            timezone=zone,
+            arguments={},
+            enabled=True,
+            allow_overlap=False,
+            catch_up=catch_up,
+            created_at=now,
+        )
+        schedule.next_run_at = next_window(schedule, now)
+        db.add(schedule)
+        created += 1
+    return created
+
+
 class Ticker:
     def __init__(
         self,
@@ -133,6 +180,19 @@ class Ticker:
                 schedule.next_run_at = next_window(schedule, now)
                 db.add(schedule)
                 created += 1
+            db.commit()
+        return created
+
+    def seed_organisation_defaults(self, organisation_ids: list[str] | None = None) -> int:
+        """Seed the organisation-scoped default schedules for every active organisation (or the ones given). Safe to run on
+        every start and from several processes: see `seed_organisation`. Returns how many schedules were created."""
+        now, created = self._now(), 0
+        with platform_scope(), self._sessions() as db:
+            ids = organisations.active_ids(db) if organisation_ids is None else organisation_ids
+            for organisation_id in ids:
+                created += seed_organisation(
+                    db, organisation_id, self.jobs, catch_up=self.config.default_catch_up, now=now
+                )
             db.commit()
         return created
 

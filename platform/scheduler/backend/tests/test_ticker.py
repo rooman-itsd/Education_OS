@@ -171,7 +171,13 @@ def test_the_consumer_mapping_covers_every_module_with_a_job(monkeypatch):
     from eos_scheduler.application import jobs as jobs_module
 
     monkeypatch.setattr(jobs_module, "discover", lambda: dict(__import__("scheduler_support").JOBS))
-    assert dict(CONSUMERS) == {"billing.job.finished": on_job_finished, "fees.job.finished": on_job_finished}
+    from eos_scheduler.application.consumers import ORGANISATION_ACTIVATED, on_organisation_activated
+
+    assert dict(CONSUMERS) == {
+        "billing.job.finished": on_job_finished,
+        "fees.job.finished": on_job_finished,
+        ORGANISATION_ACTIVATED: on_organisation_activated,  # seeds a new organisation's default schedules
+    }
 
 
 def test_prune_keeps_running_runs_and_recent_history():
