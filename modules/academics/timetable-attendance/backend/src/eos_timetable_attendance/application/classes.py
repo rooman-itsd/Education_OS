@@ -25,6 +25,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..domain import attendance as at
+from ..domain import class_conflicts as cc
 from ..domain import classes as cl
 from ..domain import timetables as tt
 from ..domain.errors import DomainRuleError
@@ -259,6 +260,55 @@ def _ensure_may_read(a: Actor, row: ScheduledClassRow) -> None:
         raise forbidden("only the class's instructor, or a holder of report:read-all, may read its attendance")
 
 
+def ensure_no_clash(
+    db: Session,
+    *,
+    section_id: str,
+    instructor_id: str,
+    location_label: str | None,
+    starts_at: datetime,
+    ends_at: datetime,
+    exclude_id: str | None = None,
+) -> None:
+    """409 `class_conflict` when the class would overlap, in time, another class of its section or instructor or in its room
+    (approved direction I). Back-to-back classes and cancelled classes are no clash, and a class of another section,
+    instructor and room is never refused for it. The refusal lists what it clashes with."""
+    rows = repo.overlapping_classes(
+        db,
+        starts_at,
+        ends_at,
+        section_id=section_id,
+        instructor_id=instructor_id,
+        with_room=location_label is not None,
+        exclude_id=exclude_id,
+    )
+    clashes = cc.find(
+        cc.Window(section_id, instructor_id, location_label, starts_at, ends_at),
+        [
+            cc.Occupant(
+                r.id, r.section_id, r.instructor_id, r.location_label, as_utc(r.starts_at), as_utc(r.ends_at), r.status
+            )
+            for r in rows
+        ],
+    )
+    if clashes:
+        raise TimetableAttendanceError(
+            409,
+            "class_conflict",
+            "the class overlaps another class of its section, its instructor or its room",
+            conflicts=[
+                {
+                    "kind": c.kind,
+                    "scheduled_class_id": c.scheduled_class_id,
+                    "shared": c.shared,
+                    "starts_at": iso(c.starts_at),
+                    "ends_at": iso(c.ends_at),
+                }
+                for c in clashes
+            ],
+        )
+
+
 def _assignment(db: Session, offering_id: str, section_id: str, assignment_id: str):
     """The offering and the assignment, checked the way timetable slots are (422 when unknown or mismatched)."""
     offerings = repo.offering_refs(db, {offering_id})
@@ -375,6 +425,14 @@ def create_class(db: Session, a: Actor, body: object) -> dict:
     _domain(cl.new_adhoc_window, start, end)
     location = _domain(optional_label, data.get("location_label"), "location_label")
     offering, assignment = _assignment(db, offering_id, section_id, assignment_id)
+    ensure_no_clash(
+        db,
+        section_id=section_id,
+        instructor_id=assignment.instructor_id,
+        location_label=location,
+        starts_at=start,
+        ends_at=end,
+    )
     created = _domain(
         cl.ScheduledClass,
         id=new_id(),
@@ -442,6 +500,16 @@ def update_class(db: Session, a: Actor, class_id: str, body: object) -> dict:
         location_label=data["location_label"] if "location_label" in data else ...,
         instructor=instructor,
     )
+    if changed and {"starts_at", "ends_at", "location_label", "instructor_assignment_id"} & set(changed):
+        ensure_no_clash(
+            db,
+            section_id=row.section_id,
+            instructor_id=updated.instructor_id,
+            location_label=updated.location_label,
+            starts_at=updated.starts_at,
+            ends_at=updated.ends_at,
+            exclude_id=row.id,
+        )
     if changed:
         fields = list(changed)
         fields += ["class_date"] if "starts_at" in changed else []

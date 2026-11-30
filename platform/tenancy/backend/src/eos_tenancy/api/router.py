@@ -140,6 +140,29 @@ def organisation(
         raise _err(e) from e
 
 
+class OrganisationPatch(BaseModel):
+    """PATCH /organisation. Only `timezone` is implemented: the contract's `name`, `logo_document_id` and `settings` are
+    refused (400) until they are built, rather than accepted and ignored."""
+
+    model_config = {"extra": "forbid"}
+    timezone: str | None = None
+
+
+@router.patch("/organisation")
+def update_organisation(
+    body: OrganisationPatch,
+    p: Principal = Depends(require("tenancy:organisation:manage", organisation=True)),
+    db: Session = Depends(get_db),
+):
+    """Set or clear the organisation's IANA time zone (`{"timezone": "Asia/Kolkata"}`, or null to clear it)."""
+    if "timezone" not in body.model_fields_set:
+        raise HTTPException(400, "nothing to update: send timezone")
+    try:
+        return service.set_timezone(db, p.organisation_id, body.timezone).to_dict()
+    except TenancyError as e:
+        raise _err(e) from e
+
+
 @router.get("/organisation/entitlement")
 def entitlement(
     p: Principal = Depends(require("tenancy:organisation:read", organisation=True)), db: Session = Depends(get_db)

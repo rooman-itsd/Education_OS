@@ -3,6 +3,7 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Synced `module.yaml` version to `0.3.0` (matching `contracts/openapi.yaml`) and updated `README.md` to reflect the live `relay` compose service and `platform/audit` status.
 - `Event.of` gives a consumer `occurred_at` with a zone (UTC) when the database returned it without one. SQLite does
   that to the timezone-aware column, and examinations and timetable-attendance refuse an `occurred_at` with no zone, so
   under SQLite (the end-to-end stack) their consumers rejected every event. PostgreSQL is unchanged.

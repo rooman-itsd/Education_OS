@@ -47,6 +47,9 @@ consumes_events:
   - identity.notice.acknowledged
   - identity.data_request.submitted
   - identity.data_request.closed
+  - student-information.person.status-changed
+  - student-information.person.account-linked
+  - student-information.person.guardian-consent-changed
   - billing.subscription.started
   - billing.subscription.upgraded
   - billing.subscription.downgraded
