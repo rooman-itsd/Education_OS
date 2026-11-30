@@ -3,6 +3,19 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-11-30
+- Person erasure (DPDP s.12(3), gap D9; ADR-0009): consumes `identity.user.erased` and
+  `student-information.person.erased` (`CONSUMERS`, registered on `eos.event_consumers`). In the event's organisation
+  only, the person's invoices get "Erased person" as the name; cancel reasons, payment notes and void reasons, refund
+  and concession reasons, concession documents and decision notes, cheque or DD numbers and bank names, and the typed
+  descriptions of ad hoc invoices go. Numbers, amounts, dates, status, fee heads, `person_id` and the gateway
+  references stay (GST and accounting records; reconciliation). Nothing is deleted; replaying changes nothing more.
+- Per-person export (gap D8): `personal_data.PERSON_DATA` on the new `eos.person_data` entry point; every table is a
+  key, with only the person's rows.
+- Tests: 7 new (`test_person_erasure.py`).
+
+## [0.1.0]
 - Module scaffolded.
 - Contracts: fee heads, fee structures with instalments and late fees, invoices (single and bulk), online
   payment through payment-sbiepay, offline payments, refunds, voids, receipts, concessions, ledger statement,
