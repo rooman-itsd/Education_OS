@@ -137,10 +137,22 @@ Running the export after an erasure is how an institution verifies it: what rema
   (accountability, s.8); the tombstone keeps that without the personal data, as for a purged organisation.
 
 ## Status of the modules
-First wave (this ADR's PRs, data-map priority): platform/tenancy (export collector), platform/audit (per-person
-redaction), student-information (person erasure, contributor and resolver), then admissions, enrolment-registration,
-fees-accounts, hostel, library, transport, lms, timetable-attendance and examinations, each consuming both events and
-contributing to the export. The PR numbers are on #148.
+First wave (data-map priority), each PR independent of the others and harmless before the rest land:
+
+| Area | PR | What |
+|---|---|---|
+| platform/tenancy | #772 | per-person export collector, `eos.person_data` group, generic subject-column scan, `tenancy:person:export` |
+| platform/audit | #774 | `audit_redact_person`, consumer of both erasure events, `person.redacted` record |
+| student-information | #761 | `DELETE /people/{id}`, `student-information.person.erased`, contributor and resolver |
+| admissions | #767 | application anonymised, documents deleted, decision record kept |
+| enrolment-registration | #763 | cached name and reasons anonymised, enrolments and roll numbers kept |
+| fees-accounts | #771 | names, instrument details and reasons removed; amounts, numbers, dates kept (GST, accounting) |
+| hostel | #764 | visits deleted; allocations, leave and incidents anonymised |
+| library | #766 | reservations deleted (held copies passed on), member, loans and fines anonymised |
+| transport | #765 | passes anonymised, a driver's licence and phone removed |
+| lms | #769 | submissions, answers, feedback and posts blanked, scores kept, account link deleted |
+| timetable-attendance | #768 | remarks and change reasons blanked, statuses kept (exam eligibility) |
+| examinations | #770 | reasons blanked, marks and results kept (university regulations) |
 
 Follow-up: the modules below hold personal data and have **no erasure consumer yet** (the generic export already
 covers their subject columns). Each needs the same PR: consume `identity.user.erased` and
