@@ -99,6 +99,14 @@ def test_half_a_schedule_is_refused_before_it_reaches_the_service(client, org):
     assert r.status_code == 422
 
 
+def test_call_time_without_dates_is_refused(client, org):
+    _, coordinator = org.user(COORDINATOR)
+    r = client.post(
+        f"{BASE}/productions", json={"title": "X", "kind": "other", "call_time": days(2)}, headers=coordinator
+    )
+    assert r.status_code == 422
+
+
 def test_an_unknown_kind_is_refused(client, org):
     _, coordinator = org.user(COORDINATOR)
     r = client.post(f"{BASE}/productions", json={"title": "X", "kind": "concert"}, headers=coordinator)
@@ -399,6 +407,36 @@ def test_declining_keeps_the_reason_and_re_offering_opens_the_part_again(client,
     assert reopened.json()["id"] == role["id"]
     assert reopened.json()["status"] == "invited"
     assert reopened.json()["reason"] is None
+
+
+def test_re_offering_a_declined_part_updates_notes(client, org):
+    _, coordinator = org.user(COORDINATOR)
+    _, lead = org.user(LEAD)
+    performer_id, performer = org.user(MEMBER)
+    production = make_production(client, coordinator)
+    first = client.post(
+        f"{BASE}/productions/{production['id']}/roles",
+        json={"user_id": performer_id, "role_name": "Malvolio", "notes": "Friday fitting"},
+        headers=lead,
+    ).json()
+    assert first["notes"] == "Friday fitting"
+
+    assert (
+        client.post(
+            f"{BASE}/roles/{first['id']}/respond", json={"decision": "decline", "reason": "exams"}, headers=performer
+        ).status_code
+        == 200
+    )
+
+    reopened = client.post(
+        f"{BASE}/productions/{production['id']}/roles",
+        json={"user_id": performer_id, "role_name": "Malvolio", "notes": "Monday rehearsal"},
+        headers=lead,
+    )
+    assert reopened.status_code == 201
+    assert reopened.json()["id"] == first["id"]
+    assert reopened.json()["status"] == "invited"
+    assert reopened.json()["notes"] == "Monday rehearsal"
 
 
 def test_a_lead_withdraws_an_assignment(client, org):

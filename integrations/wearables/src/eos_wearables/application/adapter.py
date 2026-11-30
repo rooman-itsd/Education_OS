@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import logging
 import os
 import uuid
@@ -23,6 +24,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from eos_core import settings as core_settings
 from eos_core.db import SessionLocal, scoped
 from eos_core.tenant import organisation_scope, platform_scope
 from sqlalchemy import delete, select
@@ -32,12 +34,19 @@ from .. import __version__
 from ..domain.context import Context, Result
 from ..domain.errors import AdapterError
 from ..domain.models import DATA_TYPES, LinkAccount, LinkStatus, Read, Sync, UnlinkAccount, parse
+from ..infrastructure import crypto
 from ..infrastructure.config import PROVIDERS as PROVIDER_IDS
 from ..infrastructure.config import Config
 from ..infrastructure.http import Http
 from ..infrastructure.models import AuditEntry, LinkState, ReadLog, Record, aware, iso
 from ..infrastructure.providers import PROVIDERS
-from ..infrastructure.providers.base import InboundEvent, InboundRequest, Normal, Provider, utcnow
+from ..infrastructure.providers.base import (
+    InboundEvent,
+    InboundRequest,
+    Normal,
+    Provider,
+    utcnow,
+)
 from ..infrastructure.providers.mock import MockProvider
 
 log = logging.getLogger("eos.wearables")
@@ -102,6 +111,8 @@ class WearablesAdapter:
             raise AdapterError("not_configured", "this adapter has no such provider")
         provider: Provider = cls(cfg, Http(self._client_factory, cfg.http_timeout_s), self.clock)
         if (ctx.mode or cfg.mode) == "mock":
+            if not core_settings.settings.dev_mode:
+                raise AdapterError("not_configured", "mock mode is refused unless EOS_DEV_MODE=true")
             provider = MockProvider(provider)
         return provider, cfg
 
@@ -193,6 +204,7 @@ class WearablesAdapter:
     def _complete(self, c: Context, input: dict):
         a = _auth_input(input, ("code", "code_verifier", "redirect_uri"))
         provider, cfg = self._provider(c)
+        crypto.require_key(cfg)  # before the one-time code is spent: a missing key must not lose the athlete's tokens
         out = provider.complete_authorisation(c, a["code"], a["code_verifier"], a["redirect_uri"])
         link = c.account_link or {}
         link_id, person_id = str(link.get("id") or ""), str(link.get("person_id") or "")
@@ -207,6 +219,8 @@ class WearablesAdapter:
                     row = LinkState(organisation_id=c.organisation_id, connection_id=c.connection_id, account_link_id=link_id, person_id=person_id,
                                     provider=c.provider, data_types=self._types_for(provider, c, []))  # fmt: skip
                     db.add(row)
+                if out.get("secrets"):
+                    row.tokens_encrypted = crypto.seal(cfg, json.dumps(out["secrets"]))
                 self._activate(row, out["provider_subject"])
                 db.flush()
                 self._audit(db, c, c.organisation_id, "link.connected", "link", row.account_link_id)
@@ -231,15 +245,52 @@ class WearablesAdapter:
 
     def refresh_authorisation(self, ctx: Any, input: dict | None = None) -> Result:
         def run(c: Context):
-            provider, _ = self._provider(c)
+            provider, cfg = self._provider(c)
+            link_id = str(c.account_link["id"]) if c.account_link and c.account_link.get("id") else ""
+            if link_id:
+                crypto.require_key(cfg)  # before the provider rotates the refresh token
             try:
-                return provider.refresh_authorisation(c)
+                try:
+                    out = provider.refresh_authorisation(c)
+                except AdapterError as first:
+                    out = self._refresh_with_kept_tokens(c, provider, cfg, link_id, first)
+                if out.get("secrets") and link_id:
+                    with self._db(c.organisation_id) as db:
+                        row = db.scalar(
+                            scoped(db, select(LinkState).where(LinkState.account_link_id == link_id), LinkState)
+                        )
+                        if row is not None:
+                            row.tokens_encrypted = crypto.seal(cfg, json.dumps(out["secrets"]))
+                            db.commit()
+                return out
             except AdapterError as e:
-                if e.code == "consent_required" and c.account_link and c.account_link.get("id"):
-                    self._set_status(c, str(c.account_link["id"]), "expired", e.code)  # the link can no longer fetch
+                if e.code == "consent_required" and link_id:
+                    self._set_status(c, link_id, "expired", e.code)  # the link can no longer fetch
                 raise
 
         return self._run(ctx, run)
+
+    def _refresh_with_kept_tokens(
+        self, c: Context, provider: Provider, cfg: Config, link_id: str, refused: AdapterError
+    ) -> dict:
+        """The hub's refresh token was refused. Our own copy may be newer: a confirmation of an unsigned provider event
+        refreshes the token and keeps the result here, and the provider can retire the old token when it does. Try the
+        kept copy once; if there is none, or it is the same token, the refusal stands."""
+        if refused.code != "consent_required" or not link_id:
+            raise refused
+        with self._db(c.organisation_id) as db:
+            row = db.scalar(scoped(db, select(LinkState).where(LinkState.account_link_id == link_id), LinkState))
+            sealed = row.tokens_encrypted if row is not None else None
+        try:
+            kept = json.loads(crypto.unseal(cfg, sealed) or "{}") if sealed else {}
+        except Exception:
+            kept = {}
+        if not kept.get("refresh_token") or kept["refresh_token"] == c.secrets.get("refresh_token"):
+            raise refused
+        try:
+            return provider.refresh_authorisation(replace(c, secrets=kept))
+        except AdapterError:
+            raise refused from None
 
     def revoke_authorisation(self, ctx: Any, input: dict | None = None) -> Result:
         return self._run(ctx, lambda c: {"revoked": self._provider(c)[0].revoke_authorisation(c)})
@@ -347,6 +398,7 @@ class WearablesAdapter:
         if row.status != "revoked":
             row.status, row.status_since = "revoked", self.clock()
         row.last_data_at = row.last_synced_at = None
+        row.tokens_encrypted = None  # a revoked link keeps no credential: nothing is left to confirm or to leak
         self._audit(db, c, row.organisation_id, action, "link", row.account_link_id)
         db.commit()
         return deleted
@@ -765,7 +817,40 @@ class WearablesAdapter:
             row = db.scalar(scoped(db, select(LinkState).where(LinkState.account_link_id == link_id), LinkState))
             if row is None:
                 return []
+            stored_tokens: dict = {}
+            if row.tokens_encrypted:
+                try:
+                    unsealed = crypto.unseal(cfg, row.tokens_encrypted)
+                    stored_tokens = json.loads(unsealed) if unsealed else {}
+                except Exception as e:
+                    log.warning("wearables: stored tokens are unreadable (%s)", type(e).__name__)
+                    stored_tokens = {}
+            link = {"id": row.account_link_id, "person_id": row.person_id, "provider_subject": row.provider_subject}
+            link_ctx = (
+                replace(c, secrets=stored_tokens, account_link=link)
+                if c
+                else Context(
+                    organisation_id=org,
+                    connection_id=row.connection_id,
+                    provider=provider.id,
+                    mode=cfg.mode,
+                    secrets=stored_tokens,
+                    account_link=link,
+                )
+            )
+
+            def keep(tokens: dict) -> None:
+                """New tokens from a confirmation's refresh, stored at once: the provider may have retired the old."""
+                stored_tokens.update(tokens)
+                row.tokens_encrypted = crypto.seal(cfg, json.dumps(stored_tokens))
+                db.commit()
+
+            if ev.kind in ("revoked", "deleted") and not stored_tokens:
+                log.warning("wearables: no usable stored tokens for this link: the %s event is not confirmed", ev.kind)
             if ev.kind == "revoked":
+                if not provider.is_deauthorized(link_ctx, keep):
+                    log.warning("wearables: unconfirmed deauthorisation ignored")
+                    return []
                 self._revoke_row(db, c, row, "link.revoked_by_provider")
                 return [_note("link_revoked_by_provider", {"account_link_subject": ev.subject})]
             if ev.kind == "narrowed":
@@ -773,14 +858,18 @@ class WearablesAdapter:
                 self._audit(db, c, org, "link.narrowed", "link", link_id)
                 db.commit()
             elif ev.kind == "deleted":
-                db.execute(
+                confirmed_ids = [rid for rid in ev.record_ids if provider.is_activity_deleted(link_ctx, rid, keep)]
+                if not confirmed_ids:
+                    return []
+                res = db.execute(
                     delete(Record).where(
                         Record.account_link_id == link_id,
                         Record.organisation_id == org,
-                        Record.provider_record_id.in_([i[:200] for i in ev.record_ids]),
+                        Record.provider_record_id.in_([i[:200] for i in confirmed_ids]),
                     )
                 )
-                self._audit(db, c, org, "records.deleted", "link", link_id)
+                if res.rowcount:
+                    self._audit(db, c, org, "records.deleted", "link", link_id)
                 db.commit()
         return []
 
@@ -838,7 +927,7 @@ def startup_check(cfg: Config | None = None) -> None:
     wanted = [
         p.strip() for p in (os.environ.get("WEARABLES_PROVIDERS", "") or ",".join(PROVIDER_IDS)).split(",") if p.strip()
     ]
-    missing: list[str] = []
+    missing: list[str] = ["WEARABLES_DATA_KEY"] if not cfg.data_key else []
     for p in wanted:
         if p in PROVIDER_IDS:
             missing += cfg.missing_credentials(p)
