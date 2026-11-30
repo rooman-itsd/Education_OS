@@ -18,7 +18,7 @@ import { created, dayFromNow, expectBody, probe, shipped, signIn, standardPlan, 
  *   module is taken out of the list or stops exporting a widget;
  * - with data: placements-open, active-placements and openings-summary show a started placement with its free seat and a
  *   published opening, a coordinator of another organisation sees none of it, and a trainee is refused the reports that
- *   are the coordinator's. skill-progress.cohort-overview has no data journey yet.
+ *   are the coordinator's. skill-progress.cohort-overview has its data journey in portfolio-skills.spec.ts.
  *
  * The super admin moves the organisation to Standard first, so every module of the profile is entitled (campus-life and
  * facilities are not in the Trial plan, platform/billing/config/plans.yaml).

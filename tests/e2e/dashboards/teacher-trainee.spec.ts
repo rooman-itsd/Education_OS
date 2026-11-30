@@ -18,7 +18,7 @@ import { created, dayFromNow, expectBody, probe, shipped, signIn, standardPlan, 
  *   the day the module is enabled;
  * - with data: my-placement, hours-logged and my-projects show the trainee's own placement, verified hours and project,
  *   and a second trainee sees none of them; the inherited Student widgets need a term, courses and registrations first
- *   (skill-progress and portfolio have no data journey yet).
+ *   (portfolio and skill-progress have theirs in portfolio-skills.spec.ts).
  *
  * The super admin moves the organisation to Standard first, so every module of the profile is entitled (campus-life and
  * facilities are not in the Trial plan, platform/billing/config/plans.yaml).
