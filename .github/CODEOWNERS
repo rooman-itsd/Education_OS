@@ -10,26 +10,29 @@
 # code-owner approval for module code. The module owners still review, after the merge if not before. A PR opened
 # from Faizan's account (Claude builds) still needs one of the other owners. Remove the @faizanrooman entries on
 # /modules/ lines after the launch.
+# Since 30 Nov 2026 (lead's decision), Shivani (@shivanisinghrooman-09) holds the lead's code-owner access: she is an
+# owner on every path that names @faizanrooman, so she can approve anything he can, including PRs opened from his
+# account. Keep the two together: a path that gains or loses @faizanrooman gains or loses her too.
 
-/docs/architecture/                  @faizanrooman @srujanrooman @himanshu-rooman
-/docs/team/                          @faizanrooman @srujanrooman
-/packages/                           @faizanrooman @srujanrooman @himanshu-rooman
-/packages/testing/                   @srujanrooman @faizanrooman
-/platform/identity/                  @faizanrooman @himanshu-rooman @srujanrooman
-/platform/identity/config/           @faizanrooman @srujanrooman @himanshu-rooman
-/platform/api-gateway/               @faizanrooman @himanshu-rooman @srujanrooman
-/platform/tenancy/                   @faizanrooman @himanshu-rooman @srujanrooman
-/platform/billing/                   @faizanrooman @himanshu-rooman @srujanrooman
-/.github/                            @faizanrooman @srujanrooman @himanshu-rooman
-/tools/                              @faizanrooman @srujanrooman @himanshu-rooman
-/infra/                              @srujanrooman @faizanrooman @himanshu-rooman
-/apps/                               @srujanrooman @faizanrooman @himanshu-rooman
-/tests/                              @srujanrooman @faizanrooman @himanshu-rooman
+/docs/architecture/                  @faizanrooman @srujanrooman @himanshu-rooman @shivanisinghrooman-09
+/docs/team/                          @faizanrooman @srujanrooman @shivanisinghrooman-09
+/packages/                           @faizanrooman @srujanrooman @himanshu-rooman @shivanisinghrooman-09
+/packages/testing/                   @srujanrooman @faizanrooman @shivanisinghrooman-09
+/platform/identity/                  @faizanrooman @himanshu-rooman @srujanrooman @shivanisinghrooman-09
+/platform/identity/config/           @faizanrooman @srujanrooman @himanshu-rooman @shivanisinghrooman-09
+/platform/api-gateway/               @faizanrooman @himanshu-rooman @srujanrooman @shivanisinghrooman-09
+/platform/tenancy/                   @faizanrooman @himanshu-rooman @srujanrooman @shivanisinghrooman-09
+/platform/billing/                   @faizanrooman @himanshu-rooman @srujanrooman @shivanisinghrooman-09
+/.github/                            @faizanrooman @srujanrooman @himanshu-rooman @shivanisinghrooman-09
+/tools/                              @faizanrooman @srujanrooman @himanshu-rooman @shivanisinghrooman-09
+/infra/                              @srujanrooman @faizanrooman @himanshu-rooman @shivanisinghrooman-09
+/apps/                               @srujanrooman @faizanrooman @himanshu-rooman @shivanisinghrooman-09
+/tests/                              @srujanrooman @faizanrooman @himanshu-rooman @shivanisinghrooman-09
 
-/platform/                           @himanshu-rooman @faizanrooman @srujanrooman
-/integrations/                       @himanshu-rooman @faizanrooman @akshatatrathodrooman
-/integrations/payment-sbiepay/       @gokulalakshmirooman-source @Ashritharooman @faizanrooman
-/modules/practice/productions/       @himanshu-rooman @akshatatrathodrooman @faizanrooman
+/platform/                           @himanshu-rooman @faizanrooman @srujanrooman @shivanisinghrooman-09
+/integrations/                       @himanshu-rooman @faizanrooman @akshatatrathodrooman @shivanisinghrooman-09
+/integrations/payment-sbiepay/       @gokulalakshmirooman-source @Ashritharooman @faizanrooman @shivanisinghrooman-09
+/modules/practice/productions/       @himanshu-rooman @akshatatrathodrooman @faizanrooman @shivanisinghrooman-09
 
 /modules/student-lifecycle/          @praveen-rooman @shivanisinghrooman-09 @faizanrooman
 /modules/practice/portfolio/         @praveen-rooman @shivanisinghrooman-09 @faizanrooman
@@ -37,19 +40,19 @@
 
 /modules/academics/                  @shivanisinghrooman-09 @praveen-rooman @faizanrooman
 
-/modules/sports/                     @akshatatrathodrooman @himanshu-rooman @Ashritharooman @faizanrooman
-/modules/practice/skill-progress/    @akshatatrathodrooman @himanshu-rooman @Ashritharooman @faizanrooman
+/modules/sports/                     @akshatatrathodrooman @himanshu-rooman @Ashritharooman @faizanrooman @shivanisinghrooman-09
+/modules/practice/skill-progress/    @akshatatrathodrooman @himanshu-rooman @Ashritharooman @faizanrooman @shivanisinghrooman-09
 
-/modules/facilities/                 @Ashritharooman @gokulalakshmirooman-source @faizanrooman
-/modules/facilities/sports-facilities/ @Ashritharooman @akshatatrathodrooman @faizanrooman
+/modules/facilities/                 @Ashritharooman @gokulalakshmirooman-source @faizanrooman @shivanisinghrooman-09
+/modules/facilities/sports-facilities/ @Ashritharooman @akshatatrathodrooman @faizanrooman @shivanisinghrooman-09
 
-/modules/finance-operations/         @gokulalakshmirooman-source @Ashritharooman @faizanrooman
-/modules/campus-life/placement-career/ @gokulalakshmirooman-source @tejaswini-rooman @faizanrooman
-/modules/campus-life/alumni/         @gokulalakshmirooman-source @tejaswini-rooman @faizanrooman
+/modules/finance-operations/         @gokulalakshmirooman-source @Ashritharooman @faizanrooman @shivanisinghrooman-09
+/modules/campus-life/placement-career/ @gokulalakshmirooman-source @tejaswini-rooman @faizanrooman @shivanisinghrooman-09
+/modules/campus-life/alumni/         @gokulalakshmirooman-source @tejaswini-rooman @faizanrooman @shivanisinghrooman-09
 
-/modules/campus-life/                @tejaswini-rooman @madhumitha-rooman @faizanrooman
-/modules/practice/field-training/    @tejaswini-rooman @madhumitha-rooman @faizanrooman
-/modules/practice/projects/          @tejaswini-rooman @madhumitha-rooman @faizanrooman
+/modules/campus-life/                @tejaswini-rooman @madhumitha-rooman @faizanrooman @shivanisinghrooman-09
+/modules/practice/field-training/    @tejaswini-rooman @madhumitha-rooman @faizanrooman @shivanisinghrooman-09
+/modules/practice/projects/          @tejaswini-rooman @madhumitha-rooman @faizanrooman @shivanisinghrooman-09
 
-/modules/governance/                 @madhumitha-rooman @tejaswini-rooman @faizanrooman
-/modules/support/                    @madhumitha-rooman @tejaswini-rooman @faizanrooman
+/modules/governance/                 @madhumitha-rooman @tejaswini-rooman @faizanrooman @shivanisinghrooman-09
+/modules/support/                    @madhumitha-rooman @tejaswini-rooman @faizanrooman @shivanisinghrooman-09
