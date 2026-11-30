@@ -331,7 +331,9 @@ the first thing to correct if Q1 says otherwise (`domain/eligibility.py`, one fu
 
 ## 17. Results workflow (issue #325, decisions D4 and D5)
 
-The state machine is this module's own (Q10: no `platform/workflow`). The rules below are settled here because the PRD does
+**Superseded in part by section 22** (30 Nov 2026): approval now goes through `platform/workflow`; the rows below that name the module-owned
+approval stages (States, Department scope, the approval parts of Cycle status and Retries) describe the retired design. The computation, pass, grade-band,
+publication and revision rules below are unchanged. The state machine was this module's own (Q10: no `platform/workflow`). The rules below are settled here because the PRD does
 not state them; each is one function in `domain/results.py` and the first thing to correct if its owner says otherwise.
 
 | Rule | What the code does | Open with |
@@ -387,6 +389,38 @@ rule that a department head sees only their department.
 | Republish | Links made before the event existed arrive through student-information's `POST /account-links/republish`, run once per organisation after deploy. Until then a real student sees no rows (they see their own user-id rows only). **This is an operations step, not code** | Faizan (run it after deploy) |
 | `events.yaml` | `examinations` is added to the `consumers` of `person.account-linked` in student-information's contract (a one-word change to another module's file, needed so the contract names its consumers) | Praveen / student-information owner |
 | 401 | Every one of the 53 operations declares `401` (`components/responses/Unauthorized`). The body is the platform's `{"detail": "<reason>"}` (`AuthenticationError`), **not** `ErrorResponse`, because that is what `api/deps.py` answers; `test_every_operation_declares_401_and_answers_it` calls all 53 with no token, a non-bearer header and a bad token and checks the status and body. The 403 for a signed-in caller without the permission is unchanged, and the contract still declares it on a subset only (known gap, `test_the_contract_gaps_this_batch_records`) | none |
+
+## 21. Eligibility inputs: student status and attendance configuration (issue #325; approved direction J, 30 Nov 2026)
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Student status source | The module consumes `student-information.person.created` and `.person.status-changed` into `examinations_person_status` (migration `ex_0011`), keeping the status as received, replaced only by an event that occurred at or after the one that set it. No status received yet means no value | none |
+| Status mapping | `active` passes. `suspended` and `withdrawn` fail (reason `student_status`, the candidate is `ineligible`). **Every other status goes to manual review** (the candidate stays `pending`): `pending`, `graduated`, `alumnus`, a status student-information adds later, and none received. The mapping is exact and small on purpose: a status is passed or failed only where the direction names it. Whether `graduated` or `alumnus` students may sit a supplementary paper is **not decided here** | Praveen (the status to eligibility mapping, Q2) |
+| Attendance threshold | The cycle's `min_attendance_percent` (D7). A cycle with **no** minimum is now *pending configuration* (`attendance` unavailable), where before it counted as "not required". A configured minimum with no attendance reading is also unavailable. The module never passes or fails a student for want of a threshold | Akshata, Praveen (Q5: who owns an organisation-wide or per-programme default; the 13 Nov precedence Course > Programme > Cycle > Org is not built, only the cycle level exists) |
+| Attendance reading | Not wired: timetable-attendance's `POST /reports/attendance-eligibility` exists, but how a module calls another is not available to examinations (no hook beyond `eos_core.workflow`, `packages/sdk` is empty). So attendance stays unavailable and **no candidate becomes `eligible` automatically**: only a controller override makes one eligible, and a run never overrides it | Faizan (cross-module call mechanism) |
+| Dues | Unavailable when the cycle checks dues (`check_dues`): a manual review, never an automatic withhold. Nothing is fabricated | Faizan, Gokula (Q4) |
+| Why pending | `Candidate.pending_reasons` (new, additive) says for each unavailable input why: `threshold_not_configured`, `no_attendance_reading`, `dues_source_not_connected`, `status_not_received`, `status_needs_review` | none |
+| Registration types | Unchanged and explicit (D2, `domain/eligibility.py`): `regular` makes a candidate in a cycle that is not `supplementary`; `supplementary` and `backlog` only in a `supplementary` cycle. Nothing else is inferred | Praveen (Q1, confirmation of the pairing) |
+| Backfill | Statuses of people created before the consumer existed arrive only if student-information republishes them (it has a republish for account links, not for person statuses). Until then such a student has no status and is a manual review, which is the safe outcome | Praveen (a person republish) |
+
+## 22. Results approval through platform/workflow (issue #325; approved direction A, 30 Nov 2026; Q10 confirmed by Himanshu and Faizan)
+
+This replaces the module-owned approval stages of section 17 (D4). There is no competing approval mechanism in the module.
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Submit | `POST /exam-cycles/{id}/results/submit-for-approval` (`submitResultsForApproval`, key `result:submit`) sends the `computed` results of the selected offerings (all when none are named) in **one** workflow request through `eos_core.workflow.submit`: chain `examinations.results`, entity type `examinations.result_set`, entity id a new id for the set, `client_token` the same id, requester the caller. The results become `pending_approval` and carry the set id and the request id (`approval_request_id` on `Result`) | none |
+| Who approves | The chain's steps and approvers (for example a department head, then the organisation) are the organisation's configuration in workflow. This module checks no department and holds no approval key, so **Q13 no longer blocks approval**: it still blocks the department-scoped reads. `result:approve-department` and `result:approve-all` are removed from `permissions.yaml` | Faizan (the department-admin role in workflow chains) |
+| Outcome | The module consumes `workflow.request.approved` and `.rejected`. Only `entity_type = examinations.result_set` is ours; other modules' requests are ignored. Approved: the results still `pending_approval` **in that request** become `approved` with `approved_by` the approver and `approved_at` the event time. Rejected: they return to `computed` (the set and request ids are cleared so they can be recomputed or submitted again); the comments are kept in the audit trail (`exam_result.approval_rejected`, `reason`) | none |
+| Safe redelivery | An outcome that finds nothing pending in its request (a redelivery under another envelope id, a late outcome of an older request, another organisation's request) changes nothing and reports `ignored`. Nothing is approved twice and the audit trail has one entry per change | none |
+| Approval not set up | With no `examinations.results` chain (or a chain with no step), or workflow not wired in the process, the submission answers **409 `approval_not_set_up`** with `details.reason` (`unknown_chain`, `chain_has_no_steps`, `workflow_not_wired`), the chain code and a message starting "Approval not set up". Nothing changes, the results stay `computed` and **publication stays blocked** (nothing is `approved`). An invalid request refused by workflow is not reported as a missing chain | Faizan (creating the chain per organisation) |
+| Publication | Unchanged (`result:publish`): only `approved` results publish. A named offering whose results are not approved answers 409 `invalid_status_transition` | none |
+| Recompute | `pending_approval` results are not recomputed (`results_already_approved`) until a rejection returns them | none |
+| Existing data | **No row is rewritten.** `approved` and `published` rows keep their status, approver and audit trail. A `department_approved` row (a partial approval of the retired flow) keeps who approved it and when, and can be submitted to workflow like a `computed` one. The migration (`ex_0012`) only adds two nullable columns and an index | none |
+| Reports | The results-pending report counts `pending_approval` under `awaiting_approval`, as before | none |
+| Downgrade | Downgrading `ex_0012` drops the two columns; a row left `pending_approval` would need to be returned to `computed` first (its request lives in workflow) | none |
+| Not decided here | A revision of a published result is still done by the key `result:revise` without a workflow request (not asked for). Whether a revision should also be approved is open | Praveen, Himanshu |
+| Operations | Each organisation needs the chain `examinations.results` created in workflow before results can be submitted; until then the module says "Approval not set up". `apps/backend` wires the workflow hook only in the API process; the relay delivers the outcome events | Faizan |
 
 ## 23. Session facts for the schedule widget (issue #325)
 
