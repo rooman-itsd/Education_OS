@@ -654,6 +654,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/HallTicket" } }
                   total: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
 
   /exam-cycles/{exam_cycle_id}/hall-tickets:
     parameters:
@@ -664,7 +665,9 @@ paths:
       description: |
         Issues tickets to students with at least one eligible paper, for the whole cycle or the listed
         students. Re-issues withheld tickets; revoked tickets get a new ticket. Stores the file through
-        platform/documents. Publishes examinations.hall-ticket.issued per ticket (FR-8).
+        platform/documents (not yet: document_id stays null until the SDK client exists). Publishes
+        examinations.hall-ticket.issued per ticket (FR-8). A student whose issued ticket already lists the same papers is
+        left alone, so a repeat issues nothing. A cycle whose results are published answers 409 cycle_results_published.
       operationId: issueHallTickets
       x-permission: examinations:hall-ticket:issue
       requestBody:
@@ -682,6 +685,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/IssueHallTicketsResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -691,6 +695,7 @@ paths:
     post:
       tags: [hall-tickets]
       summary: Withhold a hall ticket
+      description: An issued ticket is withheld with a reason and can be issued again. A repeat returns the ticket unchanged; a revoked ticket answers 409 invalid_status_transition.
       operationId: withholdHallTicket
       x-permission: examinations:hall-ticket:withhold
       requestBody:
@@ -704,6 +709,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HallTicket" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -713,7 +719,7 @@ paths:
     post:
       tags: [hall-tickets]
       summary: Revoke a hall ticket
-      description: Final; issuing again creates a new ticket.
+      description: Final; issuing again creates a new ticket. A repeat returns the ticket unchanged.
       operationId: revokeHallTicket
       x-permission: examinations:hall-ticket:revoke
       requestBody:
@@ -727,6 +733,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HallTicket" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -1104,7 +1111,7 @@ paths:
     get:
       tags: [reports, widgets]
       summary: Hall-ticket counts per exam cycle
-      description: Used by widget examinations.hall-tickets-issued (Examination Staff dashboard).
+      description: "Used by widget examinations.hall-tickets-issued (Examination Staff dashboard). eligible_students counts students with an eligible paper; not_issued those of them with no issued or withheld ticket; revoked counts revoked tickets."
       operationId: getHallTicketReport
       x-permission: examinations:hall-ticket:read-all
       parameters:
@@ -1115,12 +1122,13 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HallTicketReport" }
+        "400": { $ref: "#/components/responses/BadRequest" }
 
   /reports/results-pending:
     get:
       tags: [reports, widgets]
       summary: Results pipeline status
-      description: Used by widget examinations.results-pending (Examination Staff dashboard).
+      description: "Used by widget examinations.results-pending (Examination Staff dashboard). Paper stages count papers (marks_entry, moderation), result stages count course offerings (awaiting_computation, awaiting_approval, awaiting_publication). awaiting_lock is not reported: a paper in moderation has no moderation-complete flag, so its papers are counted under moderation."
       operationId: getResultsPendingReport
       x-permission: examinations:report:read-all
       parameters:
@@ -1131,6 +1139,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ResultsPendingReport" }
+        "400": { $ref: "#/components/responses/BadRequest" }
 
   /reports/results-summary:
     get:
@@ -1139,7 +1148,9 @@ paths:
       description: |
         Department heads get their own department by default; report:read-all holders pass department_id
         or get the whole organisation. Used by widget examinations.results-summary (Department Admin dashboard).
-        Scope: examinations:report:read-department gives the caller's department; examinations:report:read-all widens it to the organisation.
+        Scope: examinations:report:read-all reads the organisation, narrowed by department_id (from the offering read model).
+        examinations:report:read-department alone gets no items until the caller's department is known (Q13), so the Department Admin widget answers 200. When no cycle has
+        published results the report has no cycle and no items.
       operationId: getResultsSummaryReport
       x-permission: examinations:report:read-department
       parameters:
@@ -1151,7 +1162,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ResultsSummaryReport" }
-        "403": { $ref: "#/components/responses/Forbidden" }
+        "400": { $ref: "#/components/responses/BadRequest" }
 
   # ------------------------------------------------------------------- me
   /me/duties:
@@ -1200,6 +1211,7 @@ paths:
     get:
       tags: [hall-tickets]
       summary: The caller's hall tickets
+      description: The caller's own tickets, current and revoked; the student is the caller's user id.
       operationId: listMyHallTickets
       x-permission: examinations:hall-ticket:read-own
       parameters:
@@ -1214,6 +1226,7 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/HallTicket" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
 
   /me/results:
     get:
@@ -1853,7 +1866,7 @@ components:
       type: object
       required: [exam_cycle_id, items]
       properties:
-        exam_cycle_id: { type: string, format: uuid }
+        exam_cycle_id: { type: [string, "null"], format: uuid, description: Null when no cycle has published results }
         department_id: { type: [string, "null"], format: uuid }
         items:
           type: array

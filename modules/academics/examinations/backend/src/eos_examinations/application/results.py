@@ -266,6 +266,7 @@ def _compute_offering(
                 course_offering_id=offering_id,
                 version=1,
                 status=rs.COMPUTED,
+                created_at=now,  # the module clock, as the audit trail uses
             )
             db.add(row)
         row.components = outcome.components

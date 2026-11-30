@@ -3,6 +3,18 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Result reports and the Department Admin widget (issue #325, FR-16): `getResultsPendingReport` (`GET /reports/results-pending`, the data of the existing
+  `results-pending` widget) and `getResultsSummaryReport` (`GET /reports/results-summary`) (`application/reports.py`), and the widget
+  `examinations.results-summary` (`ResultsSummary.tsx`, key `report:read-department`; its journey in `department-admin.spec.ts` is no longer a `fixme`). A department head
+  gets an empty report until the caller's department is known (Q13). `awaiting_lock` is not reported because moderation has no completion flag. Contract:
+  `ResultsSummaryReport.exam_cycle_id` may be null. See docs/reviewer-decisions.md section 19. Tests: `test_api_result_reports.py`, `results-summary.test.tsx`.
+- Hall tickets (issue #325, FR-8): migration `ex_0009` adds `examinations_hall_ticket`. `issueHallTickets`, `listHallTickets`, `withholdHallTicket`,
+  `revokeHallTicket`, `listMyHallTickets` (`GET /me/hall-tickets`) and `getHallTicketReport` (`GET /reports/hall-tickets`, the data of the existing
+  `hall-tickets-issued` widget) (`application/hall_tickets.py`); `GET /me/exam-schedule` now carries `hall_ticket_status`. One current ticket per student and
+  cycle, a revoked one is final, repeats change nothing, withholding is a manual decision with a reason. Not built, and why: the ticket file
+  (`platform/documents` has no client in `packages/sdk`, so `document_id` is null and `events.yaml` declares it optional on
+  `hall-ticket.issued`), and withholding from dues (`GET /dues` exists; how a module calls another's API is undecided). See
+  docs/reviewer-decisions.md section 18. Tests: `test_api_hall_tickets.py`, `test_migrations.py` (ex_0009).
 - Results workflow (issue #325, decisions D4 and D5): migration `ex_0008` adds `examinations_result` (one row per version; nothing is
   deleted). `computeResults`, `approveResultsDepartment` (new, first stage), `approveResults` (now the second stage, key
   `result:approve-all`), `publishResults`, `listResults`, `listMyResults` (`GET /me/results`) and `reviseResult`

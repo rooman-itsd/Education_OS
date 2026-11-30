@@ -69,6 +69,24 @@ export interface ResultsPendingReport {
   }[];
 }
 
+/** components.schemas.ResultsSummaryReport (GET /reports/results-summary) */
+export interface ResultsSummaryReport {
+  /** Null when no cycle has published results. */
+  exam_cycle_id: string | null;
+  department_id?: string | null;
+  items: {
+    course_offering_id: string;
+    course_code?: string;
+    course_title?: string;
+    candidates: number;
+    passed: number;
+    /** 0 to 100. */
+    pass_rate: number;
+    average_percent?: number;
+    grade_distribution: { grade: string; count: number }[];
+  }[];
+}
+
 export type DutyType = "invigilation" | "evaluation" | "moderation";
 export type DutyStatus = "assigned" | "cancelled" | "completed";
 

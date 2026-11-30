@@ -24,12 +24,26 @@ from ..infrastructure.models import (
     ExamPaperRow,
     ExamSessionPaperRow,
     ExamSessionRow,
+    HallTicketRow,
     OfferingRef,
     as_utc,
     iso,
 )
 from . import service as base
 from .access import Actor
+
+
+def _tickets_by_paper(db: Session, student_id: str) -> dict[str, str]:
+    """The status of the student's ticket for each paper it lists: the current ticket (issued or withheld) wins over a revoked
+    one."""
+    status: dict[str, str] = {}
+    rows = db.scalars(repo.q(db, HallTicketRow).where(HallTicketRow.student_id == student_id))
+    for ticket in sorted(
+        rows, key=lambda t: (t.status != "revoked", t.id)
+    ):  # revoked first, so a current ticket overwrites it
+        for paper_id in ticket.exam_paper_ids:
+            status[paper_id] = ticket.status
+    return status
 
 
 def my_exam_schedule(db: Session, actor: Actor, date_from: str | None) -> dict:
@@ -63,6 +77,7 @@ def my_exam_schedule(db: Session, actor: Actor, date_from: str | None) -> dict:
             )
         )
     }
+    tickets = _tickets_by_paper(db, actor.user_id)
     items = []
     for link in links:
         session = sessions.get(link.exam_session_id)
@@ -80,7 +95,7 @@ def my_exam_schedule(db: Session, actor: Actor, date_from: str | None) -> dict:
             "course_offering_id": candidate.course_offering_id,
             "component_code": components[paper.assessment_component_id].code,
             "eligibility_status": candidate.eligibility_status,
-            "hall_ticket_status": None,
+            "hall_ticket_status": tickets.get(paper.id),
         }
         if offering is not None and offering.course_code:
             item["course_code"], item["course_title"] = offering.course_code, offering.course_title
