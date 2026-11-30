@@ -3,6 +3,10 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Exam sessions now carry what the contract declares and the Exam schedule widget needs (found by the examination-staff e2e journey): each session paper has
+  `course_code` and `course_title` when the offering read model has them (omitted otherwise), and `candidate_count` is the number of distinct students who are
+  candidates of the session's papers and not ineligible (it was always 0). Tests: `test_api_session_facts.py`; the four examination-staff data journeys in
+  `tests/e2e/dashboards/examination-staff.spec.ts` (schedule, hall tickets issued, results pending, another organisation sees none of it) no longer `fixme`.
 
 ## [0.2.0]
 - Per-person erasure and export (DPDP D8, D9, #148; ADR-0009): consumers for `identity.user.erased` and `student-information.person.erased`

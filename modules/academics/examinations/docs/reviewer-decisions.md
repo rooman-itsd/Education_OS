@@ -387,3 +387,10 @@ rule that a department head sees only their department.
 | Republish | Links made before the event existed arrive through student-information's `POST /account-links/republish`, run once per organisation after deploy. Until then a real student sees no rows (they see their own user-id rows only). **This is an operations step, not code** | Faizan (run it after deploy) |
 | `events.yaml` | `examinations` is added to the `consumers` of `person.account-linked` in student-information's contract (a one-word change to another module's file, needed so the contract names its consumers) | Praveen / student-information owner |
 | 401 | Every one of the 53 operations declares `401` (`components/responses/Unauthorized`). The body is the platform's `{"detail": "<reason>"}` (`AuthenticationError`), **not** `ErrorResponse`, because that is what `api/deps.py` answers; `test_every_operation_declares_401_and_answers_it` calls all 53 with no token, a non-bearer header and a bad token and checks the status and body. The 403 for a signed-in caller without the permission is unchanged, and the contract still declares it on a subset only (known gap, `test_the_contract_gaps_this_batch_records`) | none |
+
+## 23. Session facts for the schedule widget (issue #325)
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Course facts | A session's papers carry `course_code` and `course_title` from the offering read model, as papers do; a paper whose offering has no row omits them (nothing is made up). `department_id` is not part of a session's paper | none |
+| `candidate_count` | The distinct students who are candidates of the session's papers and **not** `ineligible` (a `pending` candidate may still sit). Previously always 0. Whether a withheld hall ticket should reduce it is not decided | Praveen |
