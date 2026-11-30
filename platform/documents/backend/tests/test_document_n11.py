@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import importlib
+import importlib.util
 import json
 import tomllib
 import uuid
@@ -208,6 +210,12 @@ def test_sweep_job_declares_default_cron_and_entry_points():
     assert spec["scope"] == "platform"
     assert spec["idempotent"] is True
     assert spec["default_cron"] == "15 * * * *"
+    if importlib.util.find_spec("eos_scheduler") is not None:
+        job_cls = importlib.import_module("eos_scheduler.application.jobs").Job
+        declared = job_cls.declare("documents", jobs.SWEEP_PENDING, spec)
+        assert declared.default_cron == "15 * * * *"
+        assert declared.scope == "platform"
+        assert declared.idempotent is True
     pyproject = tomllib.loads((MODULE_DIR / "backend" / "pyproject.toml").read_text())
     entry_points = pyproject["project"]["entry-points"]
     assert entry_points["eos.scheduler_jobs"] == {"documents": "eos_documents.application.jobs:JOBS"}
