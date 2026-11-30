@@ -50,6 +50,7 @@ from decimal import Decimal
 from eos_core.tenant import resolve_organisation
 from sqlalchemy.orm import Session
 
+from .. import personal_data
 from ..domain.errors import DomainRuleError
 from ..domain.values import require_id, require_instant, require_number, require_text
 from ..infrastructure import repository as repo
@@ -248,6 +249,33 @@ def _account_linked(db: Session, org: str, p: dict, occurred_at: datetime) -> st
     return APPLIED
 
 
+IDENTITY_USER_ERASED = "identity.user.erased"
+PERSON_ERASED = "student-information.person.erased"
+
+
+def _erase_user(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+    personal_data.erase(db, org, [_id(p, "user_id")])
+    return APPLIED
+
+
+def _erase_person(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+    ids = [_id(p, "person_id")]
+    if p.get("identity_user_id") is not None:
+        ids.append(_id(p, "identity_user_id"))
+    personal_data.erase(db, org, ids)
+    return APPLIED
+
+
+def on_user_erased(db: Session, event) -> str:
+    """Anonymise what this module holds about an erased sign-in account (DPDP, ADR-0009)."""
+    return _receive(db, event, _erase_user)
+
+
+def on_person_erased(db: Session, event) -> str:
+    """Anonymise what this module holds about an erased person and their linked account (DPDP, ADR-0009)."""
+    return _receive(db, event, _erase_person)
+
+
 def on_account_linked(db: Session, event) -> str:
     return _receive(db, event, _account_linked)
 
@@ -275,4 +303,6 @@ CONSUMERS = {
     REGISTRATION_CONFIRMED: on_registration_confirmed,
     REGISTRATION_WITHDRAWN: on_registration_withdrawn,
     ACCOUNT_LINKED: on_account_linked,
+    IDENTITY_USER_ERASED: on_user_erased,
+    PERSON_ERASED: on_person_erased,
 }

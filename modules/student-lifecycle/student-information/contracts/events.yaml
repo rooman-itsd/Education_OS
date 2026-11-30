@@ -47,6 +47,14 @@ events:
       (DPDP gap D7). Carries no note and no guardian personal data. For audit and for consumers that want to show
       whether consent is on file; nothing should be refused on it (the platform records consent, it does not gate).
     payload: { organisation_id: uuid, person_id: uuid, guardian_consent_obtained: boolean, obtained_on: "date?" }
+  - name: student-information.person.erased
+    description: >-
+      The person was erased (DELETE /people/{id}; DPDP s.12(3), ADR-0009). student-information keeps the row as a
+      tombstone (names "Erased person", personal fields removed, erased_at set) because other modules hold the id. Every
+      module that holds personal data keyed by person_id, or by identity_user_id (the sign-in account linked at erasure,
+      null when there was none), erases or anonymises it in this organisation, keeping what the law requires, and does
+      so idempotently. platform/audit tombstones the payloads of the records that name the person. Carries no name.
+    payload: { organisation_id: uuid, person_id: uuid, identity_user_id: "uuid?", erased_at: datetime }
   - name: student-information.id-card.issued
     description: An ID card was issued to a person.
     payload: { organisation_id: uuid, person_id: uuid, card_id: uuid, card_number: string }

@@ -6,9 +6,8 @@ Indexed: the person's full name and status. Never indexed: contact details, guar
 identity_number (a national ID or passport number). The person's own sign-in account (identity_user_id) is returned as
 `read_users`, so a student finds their own record even without person:read.
 
-A missing person yields None. The module has no erasure marker and no delete today (a person is withdrawn, never
-removed), so a person that is gone from the table is the only erased case; when erasure exists it must return None
-here too."""
+A missing person yields None, and so does an erased one (erased_at set, DELETE /people/{id}): its row stays as a
+tombstone, but it is never indexed again."""
 
 from __future__ import annotations
 
@@ -47,14 +46,16 @@ class StudentInformationSearch:
         with organisation_scope(organisation_id), SessionLocal() as db:
             db.info["organisation_id"] = organisation_id
             person = db.scalars(
-                select(Person).where(Person.organisation_id == organisation_id, Person.id == record_id)
+                select(Person).where(
+                    Person.organisation_id == organisation_id, Person.id == record_id, Person.erased_at.is_(None)
+                )
             ).first()
             return _document(person) if person else None
 
     def iter_documents(self, organisation_id: str, type: str, after_id: str | None, limit: int) -> list[dict[str, Any]]:
         if type != TYPE or not organisation_id:
             return []
-        query = select(Person).where(Person.organisation_id == organisation_id)
+        query = select(Person).where(Person.organisation_id == organisation_id, Person.erased_at.is_(None))
         if after_id:
             query = query.where(Person.id > after_id)
         with organisation_scope(organisation_id), SessionLocal() as db:

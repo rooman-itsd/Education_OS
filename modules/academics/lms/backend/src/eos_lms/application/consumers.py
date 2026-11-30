@@ -10,6 +10,7 @@
 - `enrolment-registration.course-registration.withdrawn` -> member_ref, withdrawn
 - `enrolment-registration.section-allocation.changed`    -> member_ref.section_id
 - `student-information.person.account-linked`            -> person_account (which person a sign-in account is)
+- `identity.user.erased`, `student-information.person.erased` -> personal_data.erase (DPDP D8/D9, ADR-0009)
 
 `faculty_id` is read as the identity user id, the token subject, as academic-management reads it (docs/prd.md LQ5).
 A registration's `person_id` is the student-information person; a learner's own reads map their identity user id to
@@ -35,6 +36,7 @@ from sqlalchemy.orm import Session
 
 from ..infrastructure import repository as repo
 from ..infrastructure.models import InstructorRef, MemberRef, OfferingRef, PersonAccount, ProcessedEvent, as_utc
+from ..personal_data import ERASURE_CONSUMERS
 
 log = logging.getLogger("eos.lms")
 
@@ -280,4 +282,5 @@ CONSUMERS = {
     REGISTRATION_WITHDRAWN: on_registration_withdrawn,
     SECTION_CHANGED: on_section_changed,
     ACCOUNT_LINKED: on_account_linked,
+    **ERASURE_CONSUMERS,  # identity.user.erased, student-information.person.erased (personal_data.py)
 }

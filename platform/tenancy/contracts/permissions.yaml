@@ -6,6 +6,8 @@ permissions:
     description: View own organisation and its entitlement.
   - key: tenancy:organisation:manage
     description: Update own organisation settings and toggle entitled modules.
+  - key: tenancy:organisation:export
+    description: Download everything held about own organisation as JSON (DPDP data export), at most once an hour.
   - key: tenancy:person:export
     description: >-
       Download everything own organisation holds about one person as JSON (DPDP s.11 data principal's request;
@@ -30,7 +32,7 @@ roles:
     grants: [tenancy:organisation:read]
   - name: org-admin
     description: Organisation administrator, created at registration. Scoped to one organisation.
-    grants: [tenancy:organisation:read, tenancy:organisation:manage, tenancy:person:export]
+    grants: [tenancy:organisation:read, tenancy:organisation:manage, tenancy:organisation:export, tenancy:person:export]
   - name: super-admin
     description: Platform operator. Outside every organisation.
     grants:

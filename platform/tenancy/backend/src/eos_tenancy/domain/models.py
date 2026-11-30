@@ -38,6 +38,10 @@ class Organisation(Base, TimestampMixin):
     terms_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
     terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     terms_accepted_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # When an organisation administrator last downloaded the organisation's own export (DPDP, gap D12): the
+    # self-service export is limited to one per TENANCY_SELF_EXPORT_INTERVAL_MINUTES. A super admin's export
+    # does not set it.
+    last_self_export_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     def to_dict(self, **extra) -> dict:
         return {

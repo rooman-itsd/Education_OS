@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import secrets
@@ -18,7 +19,7 @@ from eos_core.tenant import organisation_scope, platform_scope
 from eos_identity.application import service as identity
 from eos_notification.application import messages
 from eos_notification.domain.errors import NotificationError
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -31,6 +32,7 @@ AUTO_APPROVE = settings.auto_approve  # module-level so tests can flip it
 clock = utcnow  # module-level so tests can move time past the retention period
 EXPORT_SCHEMA_VERSION = 1
 DEFAULT_RETENTION_DAYS = 30
+DEFAULT_SELF_EXPORT_INTERVAL_MINUTES = 60  # an organisation administrator's own export: at most one per interval
 SLUG_RE = re.compile(r"^[a-z0-9-]{3,40}$")
 RESERVED = {"admin", "api", "www", "app", "platform"}
 TOKEN_TTL = timedelta(hours=48)  # a verification token's life; also how its issue time is derived (expires - TTL)
@@ -51,6 +53,20 @@ class TenancyError(Exception):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
         self.status = status
+
+
+class ExportRateLimitedError(TenancyError):
+    """The organisation exported itself less than an interval ago. 429 with code export_rate_limited."""
+
+    code = "export_rate_limited"
+
+    def __init__(self, retry_after: int):
+        super().__init__(
+            f"this organisation's export was downloaded less than {self_export_interval_minutes()} minutes ago; "
+            f"retry after {retry_after} seconds",
+            429,
+        )
+        self.retry_after = retry_after
 
 
 def academy_types() -> list[dict]:
@@ -506,11 +522,45 @@ def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
-def export_organisation(db: Session, organisation_id: str, *, actor: str) -> dict:
+def self_export_interval_minutes() -> int:
+    """How often an organisation administrator may download the organisation's own export.
+    TENANCY_SELF_EXPORT_INTERVAL_MINUTES, default 60."""
+    raw = os.environ.get("TENANCY_SELF_EXPORT_INTERVAL_MINUTES", str(DEFAULT_SELF_EXPORT_INTERVAL_MINUTES))
+    return max(0, int(raw))
+
+
+def export_own_organisation(db: Session, organisation_id: str, *, actor: str) -> dict:
+    """The organisation administrator's own export (DPDP, gap D12): the same document as the super admin's
+    export_organisation, for the caller's organisation only, at most once per self_export_interval_minutes().
+
+    The slot is claimed with one conditional UPDATE, so two requests at the same moment cannot both pass (on
+    PostgreSQL the second waits for the first's row lock, then finds the new time). The claim commits with the
+    export and its event; if the export fails, it is rolled back and the slot stays free."""
+    org = get_organisation(db, organisation_id)
+    now = clock()
+    window = timedelta(minutes=self_export_interval_minutes())
+    with platform_scope():
+        claimed = db.execute(
+            update(Organisation)
+            .where(Organisation.id == org.id)
+            .where(or_(Organisation.last_self_export_at.is_(None), Organisation.last_self_export_at <= now - window))
+            .values(last_self_export_at=now)
+            .execution_options(synchronize_session=False)
+        ).rowcount
+        if not claimed:
+            last = db.scalar(select(Organisation.last_self_export_at).where(Organisation.id == org.id))
+            db.rollback()
+            wait = (_aware(last) + window - now).total_seconds() if last else 1
+            raise ExportRateLimitedError(max(1, math.ceil(wait)))
+    return export_organisation(db, organisation_id, actor=actor, self_service=True)
+
+
+def export_organisation(db: Session, organisation_id: str, *, actor: str, self_service: bool = False) -> dict:
     """Everything the platform holds about one organisation: its record and, for every table that carries
     organisation_id (known models and any other table in the database), its rows as column -> JSON-safe value.
     Secrets (password hashes, tokens) are redacted. `files` lists document references; the files themselves follow
-    once platform/documents exists. Runs in platform scope and leaves an audit event in the outbox."""
+    once platform/documents exists. Runs in platform scope and leaves an audit event in the outbox, whose
+    self_service tells the organisation administrator's own export from a super admin's."""
     org = get_organisation(db, organisation_id)
     with platform_scope():
         exported: dict[str, list[dict]] = {}
@@ -527,6 +577,7 @@ def export_organisation(db: Session, organisation_id: str, *, actor: str) -> dic
             {
                 "organisation_id": org.id,
                 "actor": actor,
+                "self_service": self_service,
                 "tables": len(exported),
                 "rows": sum(len(r) for r in exported.values()),
             },

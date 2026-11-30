@@ -4,7 +4,7 @@ name: lms
 kind: feature              # feature | platform | integration
 domain: academics
 tier: common        # core (platform) | common (every institution) | specialized (one field)
-version: 0.1.1
+version: 0.2.0
 status: in-progress       # planned | in-progress | stable | deprecated
 description: "Learning management: content, assignments, quizzes, discussions, grading."
 owners: [shivanisinghrooman-09]  # GitHub handles. Keep in sync with CODEOWNERS.
@@ -26,6 +26,8 @@ exposes:
 # registrations (who learns in it), and the person-to-account link (person_account). faculty_id is read as the
 # identity user id; a registration's person_id is the student-information person, which a learner's own reads reach
 # from their user id through person.account-linked (README, "Assumptions to revisit"; docs/prd.md LQ4, LQ5, LQ6).
+# identity.user.erased and student-information.person.erased erase or anonymise what the module holds about that
+# person (DPDP D8/D9, ADR-0009; backend personal_data.py).
 # No scheduled-class events are consumed (owner decision C19). search,
 # scheduler and notification are not dependencies in week 1 (LQ14).
 consumes_events:
@@ -37,6 +39,8 @@ consumes_events:
   - enrolment-registration.course-registration.withdrawn
   - enrolment-registration.section-allocation.changed
   - student-information.person.account-linked
+  - identity.user.erased
+  - student-information.person.erased
 
 # Config this module needs. Document every key in config/env.example.
 config: config/env.example
