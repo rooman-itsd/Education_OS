@@ -39,7 +39,7 @@ events:
       /account-links/republish announces every current link again (previous_identity_user_id null), the backfill for
       links made before this event existed; applying a republished link twice changes nothing.
     payload: { organisation_id: uuid, person_id: uuid, identity_user_id: "uuid?", linked: boolean, previous_identity_user_id: "uuid?" }
-    consumers: [lms, timetable-attendance]
+    consumers: [examinations, lms, timetable-attendance]
   - name: student-information.person.guardian-consent-changed
     description: >-
       The guardian's consent for a minor was recorded (guardian_consent_obtained true, obtained_on the date the

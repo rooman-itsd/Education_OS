@@ -17,8 +17,8 @@ Decisions (issue #325):
   closed to them (409 `cycle_results_published`), and revision is the only change left (FR-17).
 - Publication publishes one `result.published` event per student with the course results published now; when every
   offering of the cycle has its papers locked and its results published, the cycle moves to `results_published`.
-- Students read their own results as `GET /me/results`; a student's id is the caller's user id, as for
-  `GET /me/exam-schedule` (no account-to-person mapping exists in this module)."""
+- Students read their own results as `GET /me/results`; a student's rows are found by the person id the
+  caller's account is linked to (`person_account`), as for `GET /me/exam-schedule`."""
 
 from __future__ import annotations
 
@@ -548,7 +548,9 @@ def list_results(
 
 def list_my_results(db: Session, actor: Actor, exam_cycle_id: str | None) -> dict:
     """Only published, current versions of the caller's own results, grouped by exam cycle."""
-    query = repo.q(db, ResultRow).where(ResultRow.student_id == actor.user_id, ResultRow.status == rs.PUBLISHED)
+    query = repo.q(db, ResultRow).where(
+        ResultRow.student_id.in_(repo.person_ids_for_user(db, actor.user_id)), ResultRow.status == rs.PUBLISHED
+    )
     if (checked := base._optional_id(exam_cycle_id, "exam_cycle_id")) is not None:
         query = query.where(ResultRow.exam_cycle_id == checked)
     rows = list(db.scalars(query.order_by(ResultRow.exam_cycle_id, ResultRow.course_offering_id)))

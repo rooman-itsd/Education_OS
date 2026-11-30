@@ -33,9 +33,10 @@ def _upgraded():
     return cfg, create_engine(url)
 
 
-def test_the_chain_is_ex_0001_to_ex_0009_with_one_head():
+def test_the_chain_is_ex_0001_to_ex_0010_with_one_head():
     script = ScriptDirectory.from_config(_config("sqlite://"))
-    assert script.get_heads() == ["ex_0009"]
+    assert script.get_heads() == ["ex_0010"]
+    assert script.get_revision("ex_0010").down_revision == "ex_0009"
     assert script.get_revision("ex_0009").down_revision == "ex_0008"
     assert script.get_revision("ex_0008").down_revision == "ex_0007"
     assert script.get_revision("ex_0007").down_revision == "ex_0006"
@@ -232,6 +233,7 @@ def test_the_migration_creates_every_model_table_and_no_other():
         ("*_0007_registration_ref.py", "ex_0007", "TABLE"),
         ("*_0008_result.py", "ex_0008", "TABLE"),
         ("*_0009_hall_ticket.py", "ex_0009", "TABLE"),
+        ("*_0010_person_account.py", "ex_0010", "TABLE"),
     ):
         path = next((DB_DIR / "migrations" / "versions").glob(pattern))
         spec = util.spec_from_file_location(name, path)
@@ -243,7 +245,7 @@ def test_the_migration_creates_every_model_table_and_no_other():
 
 
 def test_every_model_table_is_prefixed_and_tenant_scoped():
-    assert len(TABLES) == 17
+    assert len(TABLES) == 18
     for table in TABLES:
         assert table.name.startswith(PREFIX), table.name
         assert "organisation_id" in table.columns, table.name
@@ -352,6 +354,7 @@ def test_ex_0003_downgrade_removes_only_its_two_indexes():
             f"{PREFIX}registration_ref",
             f"{PREFIX}result",
             f"{PREFIX}hall_ticket",
+            f"{PREFIX}person_account",
         }
         assert other_tables <= set(inspect(conn).get_table_names())
     assert before - after == DUTY_INDEXES and after <= before  # nothing else went, nothing came
@@ -488,6 +491,7 @@ def test_ex_0005_creates_only_the_candidate_table_with_the_approved_columns():
             f"{PREFIX}registration_ref",
             f"{PREFIX}result",
             f"{PREFIX}hall_ticket",
+            f"{PREFIX}person_account",
         } <= names  # nothing else went
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
@@ -605,6 +609,7 @@ def test_ex_0006_creates_only_the_mark_entry_table_with_the_prd_columns():
             f"{PREFIX}registration_ref",
             f"{PREFIX}result",
             f"{PREFIX}hall_ticket",
+            f"{PREFIX}person_account",
         } <= names
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
@@ -650,7 +655,9 @@ def test_ex_0007_creates_only_the_registration_ref_table_and_downgrades_cleanly(
         names = set(inspect(conn).get_table_names())
         assert (
             REGISTRATION_REF not in names
-            and {t.name for t in TABLES} - {REGISTRATION_REF, f"{PREFIX}result", f"{PREFIX}hall_ticket"} <= names
+            and {t.name for t in TABLES}
+            - {REGISTRATION_REF, f"{PREFIX}result", f"{PREFIX}hall_ticket", f"{PREFIX}person_account"}
+            <= names
         )
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
@@ -703,7 +710,8 @@ def test_ex_0008_creates_only_the_result_table_and_downgrades_cleanly():
     with engine.connect() as conn:
         names = set(inspect(conn).get_table_names())
         assert (
-            RESULT not in names and {t.name for t in TABLES} - {RESULT, f"{PREFIX}hall_ticket"} <= names
+            RESULT not in names
+            and {t.name for t in TABLES} - {RESULT, f"{PREFIX}hall_ticket", f"{PREFIX}person_account"} <= names
         )  # only its own table went
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
@@ -746,7 +754,35 @@ def test_ex_0009_creates_only_the_hall_ticket_table_and_downgrades_cleanly():
     command.downgrade(cfg, "ex_0008")
     with engine.connect() as conn:
         names = set(inspect(conn).get_table_names())
-        assert HALL_TICKET not in names and {t.name for t in TABLES} - {HALL_TICKET} <= names  # only its own table went
+        assert (
+            HALL_TICKET not in names and {t.name for t in TABLES} - {HALL_TICKET, f"{PREFIX}person_account"} <= names
+        )  # only its own tables went
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
         assert HALL_TICKET in inspect(conn).get_table_names()
+
+
+# ------------------------------------------------------------------------------------------ ex_0010: person account
+
+PERSON_ACCOUNT = f"{PREFIX}person_account"
+
+
+def test_ex_0010_creates_only_the_person_account_table_and_downgrades_cleanly():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, PERSON_ACCOUNT)
+        assert {n for n, c in columns.items() if not c["nullable"]} == {"id", "created_at", "person_id"}
+        assert columns["identity_user_id"]["nullable"] and columns["linked_as_of"]["nullable"]
+        inspector = inspect(conn)
+        assert not inspector.get_foreign_keys(PERSON_ACCOUNT)  # a read model of another module's rows
+        uniques = {u["name"]: u["column_names"] for u in inspector.get_unique_constraints(PERSON_ACCOUNT)}
+        assert uniques == {"uq_examinations_person_account": ["organisation_id", "person_id"]}
+        indexes = {i["name"]: i["column_names"] for i in inspector.get_indexes(PERSON_ACCOUNT)}
+        assert indexes["ix_examinations_person_account_user"] == ["organisation_id", "identity_user_id"]
+    command.downgrade(cfg, "ex_0009")
+    with engine.connect() as conn:
+        names = set(inspect(conn).get_table_names())
+        assert PERSON_ACCOUNT not in names and {t.name for t in TABLES} - {PERSON_ACCOUNT} <= names
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert PERSON_ACCOUNT in inspect(conn).get_table_names()
