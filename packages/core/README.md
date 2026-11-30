@@ -12,7 +12,6 @@ Python package `eos_core`. The only shared code a backend module may import besi
 | `config` | Loaders for academy profiles, plans and permission catalogues from the repo's YAML |
 | `entitlement` | The rule `profile ∩ plan ∪ overrides − disabled`, identical to the web shell's copy |
 | `events` | Transactional outbox (`publish()`), relayed by platform/event-bus |
-| `notify` | Email stub until platform/notification ships |
 | `workflow` | `submit()`: send a record for approval through platform/workflow without importing it (hook wired by `apps/backend`) |
 
 ## Submitting for approval: `eos_core.workflow`
