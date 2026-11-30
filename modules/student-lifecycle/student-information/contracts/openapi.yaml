@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: student-information API
-  version: 0.3.0
+  version: 0.4.0
   description: >-
     Student master record (SIS): the Person system of record for Education OS. Profiles,
     documents, ID cards, status history. Person records are created only by an authorised staff
@@ -54,6 +54,19 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Person" } } } }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: An identity document number already in use in this organisation, content: { application/json: { schema: { $ref: "#/components/schemas/ConflictError" } } } }
+    delete:
+      summary: Erase a person of own organisation (DPDP s.12(3)). Permission student-information:person:erase.
+      description: >
+        Anonymises the record instead of deleting it, because other modules hold the person id (ADR-0009). Names become
+        "Erased person"; date of birth, gender, identity_number, contact, guardians, source, the account link and the
+        guardian-consent note are removed; the person's documents and ID cards are deleted; the status and
+        guardian-consent history keep their dates and statuses with the free text blanked. From then on no route returns
+        the person (404) and search drops it. Publishes student-information.person.erased so each module erases or
+        anonymises what it holds for the person and the account that was linked. Erasing an erased person changes
+        nothing and answers 204.
+      responses:
+        "204": { description: Erased (or already erased). }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /account-links/republish:
     post:

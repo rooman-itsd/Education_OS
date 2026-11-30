@@ -52,6 +52,7 @@ AUDITED: tuple[str, ...] = (
     "tenancy.organisation.purged",
     "tenancy.entitlement.changed",
     "tenancy.impersonation.started",
+    "tenancy.person.exported",
     # identity
     "identity.user.created",
     "identity.user.oidc_linked",
@@ -59,6 +60,14 @@ AUDITED: tuple[str, ...] = (
     "identity.user.disabled",
     "identity.user.enabled",
     "identity.user.erased",
+    # student-information: a person erased (ADR-0009); identity.user.erased and this also redact the person's trail
+    "student-information.person.erased",
+    # student-information: a person's status, sign-in link and guardian consent (DPDP D7). Not person.created or
+    # person.updated: they carry names, and an audit record can never be erased, so a person's name must not be in one.
+    # Not the id-card events either: they carry the card number.
+    "student-information.person.status-changed",
+    "student-information.person.account-linked",
+    "student-information.person.guardian-consent-changed",
     # billing: subscription and invoice state (not the reminders, which change nothing)
     "billing.subscription.started",
     "billing.subscription.upgraded",
@@ -215,8 +224,61 @@ def on_purged(db: Session, event) -> None:
         log.info("redacted %s audit record(s) of purged organisation %s", count, organisation_id)
 
 
+USER_ERASED = "identity.user.erased"
+PERSON_ERASED = "student-information.person.erased"
+
+
+def _erased_ids(event) -> list[str]:
+    """The ids an erasure names (ADR-0009): the user id, or the person id and the account linked at erasure."""
+    payload = event.payload or {}
+    if event.name == USER_ERASED:
+        named = [payload.get("user_id")]
+    else:
+        named = [payload.get("person_id"), payload.get("identity_user_id")]
+    return [str(i) for i in named if i]
+
+
+def on_erased(db: Session, event) -> None:
+    """identity.user.erased and student-information.person.erased: tombstone the payloads of every record that names
+    the erased person (DPDP gap D19; service.redact_person), then record the event like any audited one (its payload is
+    ids only) and append one `person.redacted` record per id with how many records were redacted, never the id in its
+    payload.
+
+    An id that is not an erased person (the account linked to an erased learner record may still be live) is skipped:
+    its trail is redacted when that account is erased. The redaction runs in a session that begins in platform scope,
+    so it reaches the platform-level copies too, and commits on its own; redelivery is safe, since a tombstone is not
+    redacted twice and both records are idempotent on the event id."""
+    organisation_id = event.organisation_id
+    redacted: dict[str, int] = {}
+    for person in _erased_ids(event) if organisation_id else []:
+        # Committed first and on its own, before this session writes anything (as on_event's platform copy is).
+        with platform_scope(), SessionLocal() as platform_db:
+            if not service.is_erased(platform_db, organisation_id, person):
+                log.info("audit: %s is not an erased person of %s; its trail is kept", person, organisation_id)
+                continue
+            redacted[person] = service.redact_person(platform_db, organisation_id, person)
+            platform_db.commit()
+    on_event(db, event)
+    for person, count in redacted.items():
+        service.record(
+            db,
+            organisation_id=organisation_id,
+            actor=event.actor,
+            module="audit",
+            action=service.PERSON_REDACTED,
+            entity_type="person",
+            entity_id=person,
+            summary="The erased person's audit records were redacted",
+            after={"records_redacted": count, "erasure_event": event.name},
+            context={"source": "event-bus", "event_id": event.id},
+            client_token=f"event:{event.id}:redacted:{person}",
+        )
+
+
 CONSUMERS = {
     **dict.fromkeys(AUDITED, on_event),
+    USER_ERASED: on_erased,
+    PERSON_ERASED: on_erased,
     "tenancy.organisation.purged": on_purged,
     "scheduler.job.due": on_job_due,
 }

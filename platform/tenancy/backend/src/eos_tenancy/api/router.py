@@ -6,11 +6,12 @@ from eos_core.db import get_db
 from eos_core.settings import settings
 from eos_identity.api.deps import Principal, require
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
 from ..application import service
-from ..application.service import TenancyError
+from ..application.service import ExportRateLimitedError, TenancyError
 
 router = APIRouter(tags=["tenancy"])
 
@@ -140,11 +141,62 @@ def organisation(
         raise _err(e) from e
 
 
+class OrganisationPatch(BaseModel):
+    """PATCH /organisation. Only `timezone` is implemented: the contract's `name`, `logo_document_id` and `settings` are
+    refused (400) until they are built, rather than accepted and ignored."""
+
+    model_config = {"extra": "forbid"}
+    timezone: str | None = None
+
+
+@router.patch("/organisation")
+def update_organisation(
+    body: OrganisationPatch,
+    p: Principal = Depends(require("tenancy:organisation:manage", organisation=True)),
+    db: Session = Depends(get_db),
+):
+    """Set or clear the organisation's IANA time zone (`{"timezone": "Asia/Kolkata"}`, or null to clear it)."""
+    if "timezone" not in body.model_fields_set:
+        raise HTTPException(400, "nothing to update: send timezone")
+    try:
+        return service.set_timezone(db, p.organisation_id, body.timezone).to_dict()
+    except TenancyError as e:
+        raise _err(e) from e
+
+
 @router.get("/organisation/entitlement")
 def entitlement(
     p: Principal = Depends(require("tenancy:organisation:read", organisation=True)), db: Session = Depends(get_db)
 ):
     return service.entitlement(db, p.organisation_id)
+
+
+def _export_download(doc: dict) -> Response:
+    filename = f"{doc['organisation']['slug']}-export-{doc['exported_at'][:10]}.json"
+    return Response(
+        content=json.dumps(doc, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/organisation/export")
+def own_export(
+    p: Principal = Depends(require("tenancy:organisation:export", organisation=True)), db: Session = Depends(get_db)
+):
+    """The caller's own organisation as one JSON document (DPDP data export), as a download: the super admin's
+    export, for this organisation only. At most once per TENANCY_SELF_EXPORT_INTERVAL_MINUTES (default 60)."""
+    try:
+        doc = service.export_own_organisation(db, p.organisation_id, actor=p.user_id)
+    except ExportRateLimitedError as e:
+        return JSONResponse(
+            {"detail": str(e), "code": e.code, "retry_after": e.retry_after},
+            status_code=429,
+            headers={"Retry-After": str(e.retry_after)},
+        )
+    except TenancyError as e:
+        raise _err(e) from e
+    return _export_download(doc)
 
 
 @router.put("/organisation/modules/{module:path}")
@@ -272,12 +324,7 @@ def admin_export(
         doc = service.export_organisation(db, org_id, actor=p.user_id)
     except TenancyError as e:
         raise _err(e) from e
-    filename = f"{doc['organisation']['slug']}-export-{doc['exported_at'][:10]}.json"
-    return Response(
-        content=json.dumps(doc, ensure_ascii=False),
-        media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    return _export_download(doc)
 
 
 @router.delete("/admin/organisations/{org_id}")

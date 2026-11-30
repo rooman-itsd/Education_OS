@@ -4,7 +4,7 @@ name: examinations
 kind: feature              # feature | platform | integration
 domain: academics
 tier: common        # core (platform) | common (every institution) | specialized (one field)
-version: 0.1.0
+version: 0.2.0
 status: in-progress       # planned | in-progress | stable | deprecated
 description: "Exam scheduling, hall tickets, evaluation, results, transcripts."
 owners: [shivanisinghrooman-09]  # GitHub handles. Keep in sync with CODEOWNERS.
@@ -36,6 +36,9 @@ consumes_events:
   - student-information.person.status-changed
   - workflow.request.approved
   - workflow.request.rejected
+  # Per-person erasure (DPDP, ADR-0009): anonymise one person's rows. Implemented in personal_data.py.
+  - identity.user.erased
+  - student-information.person.erased
 
 # Config this module needs. Document every key in config/env.example.
 config: config/env.example
