@@ -42,7 +42,8 @@ there are hundreds of organisations a counting endpoint should replace the full 
 ## Export and deletion (DPDP)
 Both are super admin operations under `/admin/organisations/{id}`, keys `platform:organisation:export` and
 `platform:organisation:delete`, and every step leaves an outbox event (`tenancy.organisation.exported`,
-`.deletion_requested`, `.restored`, `.purged`).
+`.deletion_requested`, `.restored`, `.purged`). An organisation administrator can also download the export of
+their own organisation (below).
 
 - **Export**, `GET .../export`: one JSON document, served as an attachment `<slug>-export-<date>.json`, with
   `organisation` (the record), `tables` (for `tenancy_organisation` and every table that carries
@@ -52,6 +53,13 @@ Both are super admin operations under `/admin/organisations/{id}`, keys `platfor
   models plus reflection of any other table with an `organisation_id` column), so a module needs no export code.
   `files` lists references found in columns named `document_id` / `file_id` (or ending in them);
   `platform/documents` is not built yet, so these are references only and the files follow once it exists.
+- **Own export**, `GET /organisation/export`, key `tenancy:organisation:export` (granted to `org-admin`): the
+  same document for the caller's organisation, which comes from the token and nothing else. One per organisation
+  per `TENANCY_SELF_EXPORT_INTERVAL_MINUTES` (default 60, whichever administrator asks): more answers 429
+  `{"code": "export_rate_limited", "retry_after": <seconds>}` with `Retry-After`. The slot is claimed by one
+  conditional UPDATE of `last_self_export_at`, committed with the export, so concurrent requests cannot both pass
+  and a failed export leaves it free. A super admin's export neither counts nor is limited. The
+  `tenancy.organisation.exported` event names the administrator as actor and has `self_service: true`.
 - **Deletion with retention**, `DELETE .../{id}`: the organisation is archived at once, so its users can no
   longer sign in (identity refuses any status but `active`) and the gateway refuses its module requests, and
   `delete_after` is set to now plus `EOS_ORGANISATION_RETENTION_DAYS` (default 30). An active organisation with

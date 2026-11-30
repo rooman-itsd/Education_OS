@@ -3,6 +3,15 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Organisation administrators download their own organisation's export (DPDP, gap D12). `GET /organisation/export`
+  returns the super admin's export document (same code path and format, `schema_version` 1) for the caller's
+  organisation only, taken from the token. New key `tenancy:organisation:export`, granted to `org-admin`. At most
+  one per organisation per `TENANCY_SELF_EXPORT_INTERVAL_MINUTES` (default 60), whichever administrator asks;
+  more is refused with 429, `{"code": "export_rate_limited", "retry_after": <seconds>}` and `Retry-After`. A
+  super admin's export does not count; a failed export does not use the slot. `tenancy.organisation.exported`
+  carries the administrator as actor and a new `self_service` flag (false for a super admin's export). Files stay
+  document references, as in the super admin's export. Migration `tenancy_0004` adds `last_self_export_at` to
+  `tenancy_organisation`. Contract 0.5.0 (additive).
 - Consent at registration is recorded (DPDP, #148). `POST /register` already refused `accepted_terms: false`; the
   organisation now also keeps which version of the Terms of Service and Privacy Notice was accepted
   (`terms_version`, from `EOS_TERMS_VERSION`, default `2026-11-20`), when (`terms_accepted_at`) and by which user
