@@ -78,6 +78,7 @@ def app_engine():
             ("audit_prune", "audit_prune(timestamptz)"),
             ("audit_redact", "audit_redact(varchar)"),
             ("audit_redact_organisation", "audit_redact_organisation(varchar)"),
+            ("audit_redact_person", "audit_redact_person(varchar, varchar)"),
         ):
             PRIVILEGES_AFTER_MIGRATION[f"EXECUTE {fn}"] = conn.execute(
                 text("SELECT has_function_privilege(:r, :f, 'EXECUTE')"), {"r": APP_ROLE, "f": signature}
@@ -248,6 +249,7 @@ def test_the_migration_leaves_the_application_role_insert_and_select_only(app_en
         "EXECUTE audit_prune": True,
         "EXECUTE audit_redact": False,
         "EXECUTE audit_redact_organisation": True,
+        "EXECUTE audit_redact_person": True,
     }
 
 
@@ -276,3 +278,105 @@ def test_the_trigger_binds_a_superuser_too(app_engine):
     rid = _row(app_engine)
     with pytest.raises(DBAPIError, match="cannot be altered"), _admin(DATABASE).begin() as conn:
         conn.execute(text("UPDATE audit_record SET summary = 'admin edit' WHERE id = :id"), {"id": rid})
+
+
+def _named(
+    conn,
+    org: str | None,
+    *,
+    entity_id: str,
+    after: str,
+    context: str = "{}",
+    module: str = "hostel",
+    action: str = "allocation.created",
+) -> str:
+    rid = str(uuid.uuid4())
+    conn.execute(
+        text(
+            "INSERT INTO audit_record (id, organisation_id, module, action, entity_type, entity_id, summary, before,"
+            " after, context, occurred_at, redacted) VALUES (:id, :org, :m, :a, 'allocation', :e, 'Allocated', NULL,"
+            " CAST(:after AS json), CAST(:ctx AS json), now(), false)"
+        ),
+        {"id": rid, "org": org, "e": entity_id, "after": after, "ctx": context, "m": module, "a": action},
+    )
+    return rid
+
+
+def _person_tables() -> None:
+    """identity's and student-information's tables as a deployment has them, reduced to what the function reads."""
+    with _admin(DATABASE).begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS identity_user"
+                " (id varchar(36) PRIMARY KEY, organisation_id varchar(36), status varchar(20))"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS student_information_person"
+                " (id varchar(36) PRIMARY KEY, organisation_id varchar(36), erased_at timestamptz)"
+            )
+        )
+
+
+def test_a_persons_trail_is_redacted_only_once_they_are_erased(app_engine):
+    _person_tables()
+    org, other = str(uuid.uuid4()), str(uuid.uuid4())
+    user = str(uuid.uuid4())
+    with app_engine.begin() as conn:
+        _as(conn, None, bypass=True)
+        mine = {
+            "entity": _named(conn, org, entity_id=user, after='{"room": "B-12"}'),
+            "nested": _named(conn, org, entity_id="a-1", after=f'{{"residents": [{{"id": "{user}"}}]}}'),
+            "platform": _named(
+                conn, None, entity_id="a-2", after=f'{{"user_id": "{user}"}}', context=f'{{"organisation_id": "{org}"}}'
+            ),
+        }
+        kept = {
+            "someone_else": _named(conn, org, entity_id="a-3", after='{"user_id": "someone-else"}'),
+            "other_org": _named(conn, other, entity_id=user, after=f'{{"user_id": "{user}"}}'),
+            "erasure_record": _named(
+                conn, org, entity_id=user, after=f'{{"user_id": "{user}"}}', module="identity", action="user.erased"
+            ),
+        }
+    with _admin(DATABASE).begin() as conn:
+        conn.execute(text("INSERT INTO identity_user VALUES (:u, :o, 'active')"), {"u": user, "o": org})
+    with pytest.raises(DBAPIError, match="is not erased"), app_engine.begin() as conn:
+        _as(conn, None, bypass=True)
+        conn.execute(text("SELECT audit_redact_person(:o, :p)"), {"o": org, "p": user})
+    with pytest.raises(DBAPIError, match="is not erased"), app_engine.begin() as conn:  # erased elsewhere is not here
+        _as(conn, None, bypass=True)
+        conn.execute(text("SELECT audit_redact_person(:o, :p)"), {"o": other, "p": user})
+    with _admin(DATABASE).begin() as conn:
+        conn.execute(text("UPDATE identity_user SET status = 'erased' WHERE id = :u"), {"u": user})
+    with app_engine.begin() as conn:
+        _as(conn, None, bypass=True)
+        assert conn.execute(text("SELECT audit_redact_person(:o, :p)"), {"o": org, "p": user}).scalar() == 3
+        assert conn.execute(text("SELECT audit_redact_person(:o, :p)"), {"o": org, "p": user}).scalar() == 0
+        rows = {
+            r.id: r
+            for r in conn.execute(text("SELECT id, redacted, after, summary, entity_id, actor FROM audit_record"))
+        }
+    for rid in mine.values():
+        assert rows[rid].redacted and rows[rid].after is None and rows[rid].summary == "Allocated"
+    for rid in kept.values():
+        assert not rows[rid].redacted and rows[rid].after is not None
+
+
+def test_an_erased_learner_record_opens_its_trail_by_person_id(app_engine):
+    _person_tables()
+    org, person = str(uuid.uuid4()), str(uuid.uuid4())
+    with app_engine.begin() as conn:
+        _as(conn, org)
+        rid = _named(conn, org, entity_id="p-1", after=f'{{"person_id": "{person}", "person_name": "Asha"}}')
+    with _admin(DATABASE).begin() as conn:
+        conn.execute(text("INSERT INTO student_information_person VALUES (:p, :o, NULL)"), {"p": person, "o": org})
+    with pytest.raises(DBAPIError, match="is not erased"), app_engine.begin() as conn:
+        _as(conn, org)
+        conn.execute(text("SELECT audit_redact_person(:o, :p)"), {"o": org, "p": person})
+    with _admin(DATABASE).begin() as conn:
+        conn.execute(text("UPDATE student_information_person SET erased_at = now() WHERE id = :p"), {"p": person})
+    with app_engine.begin() as conn:
+        _as(conn, org)  # in the organisation's own scope, row-level security still lets it reach its records
+        assert conn.execute(text("SELECT audit_redact_person(:o, :p)"), {"o": org, "p": person}).scalar() == 1
+        assert conn.execute(text("SELECT redacted FROM audit_record WHERE id = :id"), {"id": rid}).scalar() is True

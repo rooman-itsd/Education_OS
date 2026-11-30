@@ -3,6 +3,13 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+
+## [0.3.0]
+- Erasure and export (DPDP D8/D9, ADR-0009): consumes `identity.user.erased` and
+  `student-information.person.erased` (`eos.event_consumers`) and anonymises the person's programme enrolments
+  (name becomes "Erased person", end reason removed), course registrations (withdrawal reason removed) and audit
+  details; contributes the person's rows to the per-person export (`eos.person_data`). Roll numbers, programmes,
+  dates and statuses are kept. No API or schema change (openapi stays `0.2.0`).
 - `POST /registrations/republish` (permission `enrolment-registration:registration:manage`): the backfill for
   consumers that started after registrations were confirmed (issue #325). Publishes
   `course-registration.confirmed` again for every registration of the caller's organisation that is confirmed now

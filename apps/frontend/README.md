@@ -26,6 +26,21 @@ pnpm --filter @eos/frontend test
 pnpm --filter @eos/frontend build
 ```
 
+## Privacy Notice and Your data (DPDP gap D16)
+
+`src/privacy/`. After sign-in, an organisation user who has not acknowledged the Privacy Notice in force
+(`GET /api/v1/identity/me/notice`) sees `PrivacyNoticeDialog`: a link to the notice on the public site (`/#/privacy`)
+and one way to close it, "I have read the Privacy Notice", which records the version shown
+(`POST /identity/me/notice/acknowledge`). Escape and the backdrop do nothing; signing out is the only other way out,
+and the dialog comes back next time. It is never shown to the super admin, under impersonation (the operator must not
+acknowledge for the person), or when the route answers anything but 200 with a version (a 404 from an API without the
+route included). When the notice changes, everyone sees it once more.
+
+The account menu's Profile opens `#/profile`: the account details and **Your data**, where a user files a request with
+the organisation (see, correct or erase their data, withdraw consent, nominate someone, other;
+`POST /identity/me/data-requests`) and follows its status. The organisation's admins work through the requests in
+platform/identity (`GET /data-requests`).
+
 ## Installable app (PWA)
 
 The build is an installable web app ([ADR-0008](../../docs/architecture/adr/0008-mobile-pwa.md), #153):

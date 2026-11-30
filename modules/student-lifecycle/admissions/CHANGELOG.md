@@ -3,6 +3,14 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-11-30
+- Per-person erasure and export (DPDP D8, D9; ADR-0009): consumes `identity.user.erased` and
+  `student-information.person.erased` (`application/consumers.py`), anonymises the person's applications, deletes
+  their document rows, blanks offer notes, decline reasons and audit detail, and keeps the admission decision record;
+  `personal_data.PERSON_DATA` on the `eos.person_data` entry point exports the person's rows from every table.
+  No migration, no API change.
+
 - Applicant dashboard support (Issue #321):
   - Backend: added `applicant_user_id` column to `admissions_application` with migration `admissions_0002_applicant_user`.
   - Added `GET /me/applications` and `POST /me/applications` endpoints guarded by `admissions:self:read`, granted to the `applicant` role.

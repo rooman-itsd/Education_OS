@@ -8,10 +8,13 @@ organisation is never applied."""
 
 from __future__ import annotations
 
+import logging
+import uuid
 from datetime import date
 
 from sqlalchemy.orm import Session
 
+from .. import personal_data
 from ..domain import enums as e
 from ..infrastructure.models import OfferingRef, ProcessedEvent, SectionRef, TermRef
 
@@ -133,3 +136,61 @@ def handle_event(db: Session, envelope: dict) -> str:
     db.add(ProcessedEvent(organisation_id=org, event_id=event_id, name=envelope["name"]))
     db.flush()
     return outcome
+
+
+# ---------------------------------------------------------------- person erasure (DPDP D9, ADR-0009)
+
+log = logging.getLogger(__name__)
+IDENTITY_USER_ERASED = "identity.user.erased"
+PERSON_ERASED = "student-information.person.erased"
+
+
+def _uuid(value, field: str) -> str:
+    try:
+        return str(uuid.UUID(str(value)))
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise ValueError(f"{field} is not a uuid: {value!r}") from exc
+
+
+def _erasure_ids(event) -> list[str]:
+    payload = event.payload if isinstance(event.payload, dict) else {}
+    if event.name == IDENTITY_USER_ERASED:
+        return [_uuid(payload.get("user_id"), "user_id")]
+    ids = [_uuid(payload.get("person_id"), "person_id")]
+    if payload.get("identity_user_id") is not None:
+        ids.append(_uuid(payload["identity_user_id"], "identity_user_id"))
+    return ids
+
+
+def _erase(db: Session, event) -> str:
+    """Anonymise the erased person's enrolments and registrations. Replaying an event changes nothing more."""
+    org = event.organisation_id
+    if org is None:
+        log.warning("erasure event %s has no organisation_id; ignored", event.id)
+        return IGNORED
+    ids = _erasure_ids(event)
+    event_id = str(event.id)
+    seen = db.query(ProcessedEvent.id).filter(
+        ProcessedEvent.organisation_id == org, ProcessedEvent.event_id == event_id
+    )
+    if seen.first() is not None:
+        return DUPLICATE
+    personal_data.erase(db, org, ids)
+    db.add(ProcessedEvent(organisation_id=org, event_id=event_id, name=event.name))
+    db.flush()
+    return APPLIED
+
+
+def on_identity_user_erased(db: Session, event) -> str:
+    return _erase(db, event)
+
+
+def on_person_erased(db: Session, event) -> str:
+    return _erase(db, event)
+
+
+# Registered in pyproject.toml under `eos.event_consumers`; module.yaml `consumes_events` lists the same names.
+CONSUMERS = {
+    IDENTITY_USER_ERASED: on_identity_user_erased,
+    PERSON_ERASED: on_person_erased,
+}

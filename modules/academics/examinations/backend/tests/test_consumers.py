@@ -122,6 +122,8 @@ def test_the_consumers_are_exactly_the_events_of_the_manifest_and_the_entry_poin
         "enrolment-registration.course-registration.confirmed",  # test_consumers_registration.py
         "enrolment-registration.course-registration.withdrawn",
         "student-information.person.account-linked",  # test_person_account.py
+        "identity.user.erased",  # test_person_erasure.py
+        "student-information.person.erased",
     }
     project = tomllib.loads((MODULE / "backend" / "pyproject.toml").read_text(encoding="utf-8"))
     entry = project["project"]["entry-points"]["eos.event_consumers"]

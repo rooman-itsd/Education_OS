@@ -81,6 +81,33 @@ paths:
       summary: Update name, branding or settings. Permission tenancy:organisation:manage.
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/OrganisationUpdate" } } } }
       responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Organisation" } } } } }
+  /organisation/export:
+    get:
+      summary: >-
+        Everything held about the caller's own organisation as one JSON document (DPDP data export, gap D12), served
+        as an attachment named <slug>-export-<date>.json. The same document as the super admin's
+        /admin/organisations/{id}/export; the organisation is always the caller's, from the token. Files are
+        document references only, as in the super admin's export. At most one per organisation per
+        TENANCY_SELF_EXPORT_INTERVAL_MINUTES (default 60), whichever administrator asks; a super admin's export does
+        not count. Permission tenancy:organisation:export (org-admin). Leaves a tenancy.organisation.exported event
+        with the administrator as actor and self_service true.
+      responses:
+        "200":
+          description: The export
+          headers: { Content-Disposition: { schema: { type: string }, description: 'attachment; filename="<slug>-export-<date>.json"' } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/OrganisationExport" } } }
+        "403": { description: The caller lacks tenancy:organisation:export or belongs to no organisation }
+        "429":
+          description: The organisation was exported less than the interval ago. Retry-After gives the seconds to wait.
+          headers: { Retry-After: { schema: { type: integer } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail: { type: string }
+                  code: { type: string, enum: [export_rate_limited] }
+                  retry_after: { type: integer, description: Seconds until the next export is allowed }
   /organisation/entitlement:
     get:
       summary: Effective entitlement of the caller's organisation. The gateway and apps use this.
@@ -259,7 +286,7 @@ components:
       properties:
         schema_version: { type: integer, description: "1" }
         exported_at: { type: string, format: date-time }
-        exported_by: { type: string, format: uuid, description: "The super admin" }
+        exported_by: { type: string, format: uuid, description: "The super admin, or the organisation administrator for /organisation/export" }
         organisation: { $ref: "#/components/schemas/Organisation" }
         row_counts: { type: object, additionalProperties: { type: integer } }
         tables:

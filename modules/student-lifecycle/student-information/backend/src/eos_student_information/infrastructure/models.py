@@ -90,6 +90,9 @@ class Person(Base, TenantMixin, TimestampMixin):
     guardian_consent_obtained_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     guardian_consent_recorded_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     guardian_consent_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set when the person was erased (DPDP s.12(3), DELETE /people/{id}): the row stays as a tombstone, because other
+    # modules hold its id, and no route returns it again. platform/audit's audit_redact_person() reads it.
+    erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     def guardian_consent(self) -> dict:
         return {
