@@ -20,6 +20,7 @@ from .models import (
     ExamSessionRow,
     GradingBandRow,
     GradingSchemeRow,
+    PersonAccount,
 )
 
 
@@ -245,3 +246,18 @@ def live_duplicate_duty(
 def duties_of_staff(db: Session, staff_id: str, status: str) -> list[ExamDutyRow]:
     rows = db.scalars(q(db, ExamDutyRow).where(ExamDutyRow.staff_id == staff_id, ExamDutyRow.status == status))
     return sorted(rows, key=lambda r: (r.created_at, r.id))
+
+
+def person_ids_for_user(db: Session, user_id: str) -> tuple[str, ...]:
+    """The ids a student's own data is kept under, for the caller's identity user id: the person the account is linked to
+    (student-information's `person.account-linked`), then the user id itself. The user id stays so data keyed on it still
+    reaches its owner while no link is known. Two persons can briefly claim one account when the events arrive out of
+    order; the later link wins. Only ever ids that belong to the caller: nothing here names another student."""
+    row = db.scalars(
+        q(db, PersonAccount)
+        .where(PersonAccount.identity_user_id == user_id)
+        .order_by(PersonAccount.linked_as_of.desc(), PersonAccount.id)
+    ).first()
+    if row is None or row.person_id == user_id:
+        return (user_id,)
+    return (row.person_id, user_id)

@@ -22,6 +22,12 @@ Implemented for registration (enrolment-registration's `course-registration.conf
 - `course-registration.withdrawn` -> registration_ref.status. A withdrawal is final: a confirmation that arrives after it
   only supplies the fields the withdrawal did not carry.
 
+Implemented for the student's own reads (student-information's `person.account-linked`, kept as `person_account`):
+- `person.account-linked` -> person_account (which person a sign-in account is; null once unlinked). `/me/exam-schedule`,
+  `/me/results` and `/me/hall-tickets` find the caller's rows by that person id, which is how candidates, results and tickets
+  are keyed (`registration_ref.person_id`). A person's row is replaced only by an event that occurred at or after the one that
+  set it; a republish of the same link changes nothing.
+
 Delivery is at-least-once and unordered (platform/event-bus/contracts/events.yaml), so:
 - Idempotency is keyed on the envelope id, recorded per organisation in `processed_event` before the event is applied;
   a repeated id does nothing. The marker is written in the handler's own transaction, so a failure rolls it back and the
@@ -47,7 +53,7 @@ from sqlalchemy.orm import Session
 from ..domain.errors import DomainRuleError
 from ..domain.values import require_id, require_instant, require_number, require_text
 from ..infrastructure import repository as repo
-from ..infrastructure.models import OfferingRef, ProcessedEvent, RegistrationRef
+from ..infrastructure.models import OfferingRef, PersonAccount, ProcessedEvent, RegistrationRef, as_utc
 
 log = logging.getLogger("eos.examinations")
 
@@ -57,6 +63,7 @@ OFFERING_STATUS_CHANGED = f"{SOURCE}.offering.status-changed"
 ENROLMENT = "enrolment-registration"
 REGISTRATION_CONFIRMED = f"{ENROLMENT}.course-registration.confirmed"
 REGISTRATION_WITHDRAWN = f"{ENROLMENT}.course-registration.withdrawn"
+ACCOUNT_LINKED = "student-information.person.account-linked"
 
 SUPPORTED_VERSION = 1
 APPLIED, DUPLICATE, IGNORED, STALE = "applied", "duplicate", "ignored", "stale"
@@ -223,6 +230,28 @@ def _registration_withdrawn(db: Session, org: str, p: dict, occurred_at: datetim
     return APPLIED
 
 
+def _account_linked(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+    """Set the person's sign-in account: the user id when linked, none when the link is cleared. One row per person,
+    replaced only by an event that occurred at or after the one that set it."""
+    person = _id(p, "person_id")
+    linked = p.get("linked")
+    if not isinstance(linked, bool):
+        raise ValueError("linked must be true or false")
+    user = _id(p, "identity_user_id") if linked else None
+    row = repo.ref_row(db, PersonAccount, PersonAccount.person_id, person, org)
+    if row is None:
+        row = PersonAccount(organisation_id=org, person_id=person)
+        db.add(row)
+    elif row.linked_as_of is not None and occurred_at < as_utc(row.linked_as_of):
+        return STALE
+    row.identity_user_id, row.linked_as_of = user, occurred_at
+    return APPLIED
+
+
+def on_account_linked(db: Session, event) -> str:
+    return _receive(db, event, _account_linked)
+
+
 def on_registration_confirmed(db: Session, event) -> str:
     return _receive(db, event, _registration_confirmed)
 
@@ -245,4 +274,5 @@ CONSUMERS = {
     OFFERING_STATUS_CHANGED: on_offering_status_changed,
     REGISTRATION_CONFIRMED: on_registration_confirmed,
     REGISTRATION_WITHDRAWN: on_registration_withdrawn,
+    ACCOUNT_LINKED: on_account_linked,
 }

@@ -329,6 +329,25 @@ class OfferingRef(Base, TenantMixin, TimestampMixin):
     status_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class PersonAccount(Base, TenantMixin, TimestampMixin):
+    """Which student-information person a sign-in account is (`student-information.person.account-linked`). A student's
+    own reads (`/me/exam-schedule`, `/me/results`, `/me/hall-tickets`) name the caller by identity user id, while candidates,
+    results and tickets are kept under the person id; this row maps one to the other. One row per person; `identity_user_id`
+    is null once the link is cleared. `linked_as_of` is the envelope time of the event that set the row, so an older event
+    never replaces it."""
+
+    __tablename__ = f"{PREFIX}person_account"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "person_id", name="uq_examinations_person_account"),
+        Index("ix_examinations_person_account_user", "organisation_id", "identity_user_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    person_id: Mapped[str] = mapped_column(String(36))
+    identity_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    linked_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class RegistrationRef(Base, TenantMixin, TimestampMixin):
     """Read model of an enrolment-registration course registration (PRD section 9), the source of who may become a
     candidate. Written by the `course-registration.confirmed` and `.withdrawn` consumers (application/consumers.py).
@@ -482,6 +501,7 @@ TABLES = [
         RegistrationRef,
         ResultRow,
         HallTicketRow,
+        PersonAccount,
         ProcessedEvent,
         AuditEntry,
     )

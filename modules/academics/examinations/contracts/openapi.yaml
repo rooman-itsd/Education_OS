@@ -52,6 +52,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/ExamCycle" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [exam-cycles]
       summary: Create an exam cycle
@@ -69,6 +70,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ExamCycle" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
@@ -86,6 +88,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamCycle" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [exam-cycles]
@@ -105,6 +108,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ExamCycle" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -134,6 +138,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamCycle" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -160,6 +165,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/AssessmentScheme" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [schemes]
       summary: Create a draft assessment scheme for a course offering
@@ -178,6 +184,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AssessmentScheme" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
@@ -195,6 +202,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AssessmentScheme" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     put:
       tags: [schemes]
@@ -214,6 +222,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AssessmentScheme" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
@@ -238,6 +247,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AssessmentScheme" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -261,6 +271,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/GradingScheme" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [schemes]
       summary: Create a grading scheme
@@ -278,6 +289,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/GradingScheme" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
   /grading-schemes/{grading_scheme_id}:
@@ -294,6 +306,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/GradingScheme" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     put:
       tags: [schemes]
@@ -313,6 +326,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/GradingScheme" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
@@ -331,6 +345,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/GradingScheme" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ---------------------------------------------------------------- papers
@@ -359,6 +374,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/ExamPaper" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [papers]
@@ -382,6 +398,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/ExamPaper" } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
@@ -400,6 +417,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamPaper" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
@@ -423,6 +441,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ExamPaper" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -453,6 +472,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/ExamSession" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [sessions]
       summary: Schedule an exam session
@@ -471,6 +491,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ExamSession" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
@@ -488,6 +509,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [sessions]
@@ -507,6 +529,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ExamSession" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -530,6 +553,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -562,6 +586,7 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/Candidate" } }
                   total: { type: integer }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
   /exam-cycles/{exam_cycle_id}/eligibility-runs:
@@ -596,6 +621,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/EligibilityRunResult" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -626,6 +652,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Candidate" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -655,6 +682,7 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/HallTicket" } }
                   total: { type: integer }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /exam-cycles/{exam_cycle_id}/hall-tickets:
     parameters:
@@ -686,6 +714,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/IssueHallTicketsResult" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -710,6 +739,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/HallTicket" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -734,6 +764,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/HallTicket" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -765,6 +796,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/ExamDuty" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [duties]
       summary: Assign an exam duty
@@ -783,6 +815,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ExamDuty" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
@@ -805,6 +838,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamDuty" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -824,6 +858,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamPaper" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -851,6 +886,7 @@ paths:
                   paper_status: { $ref: "#/components/schemas/PaperStatus" }
                   items: { type: array, items: { $ref: "#/components/schemas/MarkEntry" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     put:
@@ -876,6 +912,7 @@ paths:
                   exam_paper_id: { type: string, format: uuid }
                   items: { type: array, items: { $ref: "#/components/schemas/MarkEntry" } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
@@ -904,6 +941,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamPaper" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -934,6 +972,7 @@ paths:
                   exam_paper_id: { type: string, format: uuid }
                   items: { type: array, items: { $ref: "#/components/schemas/MarkEntry" } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -954,6 +993,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamPaper" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -978,6 +1018,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ResultActionSummary" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -1001,6 +1042,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ResultActionSummary" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -1025,6 +1067,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ResultActionSummary" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -1049,6 +1092,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ResultActionSummary" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -1079,6 +1123,7 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/Result" } }
                   total: { type: integer }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
   /results/{result_id}/revise:
@@ -1102,6 +1147,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Result" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
@@ -1123,6 +1169,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/HallTicketReport" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /reports/results-pending:
     get:
@@ -1140,6 +1187,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ResultsPendingReport" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /reports/results-summary:
     get:
@@ -1163,6 +1211,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ResultsSummaryReport" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   # ------------------------------------------------------------------- me
   /me/duties:
@@ -1184,6 +1233,7 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/ExamDuty" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /me/exam-schedule:
     get:
@@ -1205,6 +1255,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/MyExamSessionItem" } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
   /me/hall-tickets:
@@ -1227,6 +1278,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/HallTicket" } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /me/results:
     get:
@@ -1248,6 +1300,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/StudentCycleResult" } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
 components:
   parameters:
@@ -1315,6 +1368,13 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
+    Unauthorized:
+      description: >-
+        The request carries no bearer token, or the token is invalid or expired. The body is the platform's
+        authentication error, `{"detail": "<reason>"}`, not ErrorResponse.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AuthenticationError" }
     Forbidden:
       description: Caller lacks the permission or scope for this resource
       content:
@@ -1337,6 +1397,12 @@ components:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   schemas:
+    AuthenticationError:
+      type: object
+      required: [detail]
+      properties:
+        detail: { type: string }
+
     ErrorResponse:
       type: object
       required: [code, message]
