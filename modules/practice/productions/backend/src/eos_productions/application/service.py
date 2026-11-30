@@ -227,6 +227,8 @@ def create_production(db: Session, actor: Actor, body: dict) -> tuple[dict, bool
             check_schedule(starts_at, ends_at, call_time, _settings())
         except RuleViolationError as e:
             raise _rule_error(e) from e
+    elif call_time is not None:
+        raise _rule_error(RuleViolationError("invalid_call_time", "call_time needs starts_at and ends_at"))
 
     production = Production(
         organisation_id=actor.organisation_id,
@@ -501,6 +503,7 @@ def assign_role(db: Session, actor: Actor, production_id: str, body: dict) -> tu
         existing.reason = None
         existing.responded_at = None
         existing.kind = kind
+        existing.notes = body.get("notes")
         existing.assigned_by = actor.user_id
         _publish_assigned(db, actor, production, existing)
         db.commit()

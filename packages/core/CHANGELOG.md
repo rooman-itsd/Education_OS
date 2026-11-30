@@ -4,10 +4,18 @@ All notable changes to `eos-core`. Follows Keep a Changelog, semver per package.
 
 ## Unreleased
 
+### Fixed
+- Tokens tolerate `CLOCK_LEEWAY_SECONDS` (30) of clock difference on `iat`, `nbf` and `exp`, in `decode_token` and
+  for Keycloak tokens (`oidc.decode_realm_token`): a token issued a moment "in the future" by another clock, or just
+  before the host's clock was stepped, was refused as "not yet valid (iat)" on first use.
+
 ### Added
 - `eos_core.workflow.is_module_entity_type()` and the rule behind it (security review N6): `submit()` accepts only
   a module's namespaced `<module>.<type>` entity type (else `invalid_request`), and platform/workflow's
   `POST /requests` refuses those types, so only the module itself creates a request its outcome consumer acts on.
+- `Settings.check_secrets()` (security review N21, October S7 follow-up): with `EOS_DEV_MODE` false it raises
+  `InsecureSettingsError` when `EOS_JWT_SECRET` is unset or the built-in development key (`DEV_JWT_SECRET`), or
+  shorter than 32 bytes. apps/backend calls it first thing in `create_app`, so such an API never starts.
 - `eos_core.workflow` (#325 Q10): `submit(db, organisation_id, *, chain_code, entity_type, entity_id, title,
   requested_by, description=None, context=None, client_token=None) -> dict` sends a record for approval through
   platform/workflow without importing it. It delegates to `hooks.submit`, None until the host wires it

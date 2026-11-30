@@ -56,6 +56,11 @@ class StoragePort(Protocol):
         """Server-side copy within the bucket (confirm moves an upload to the document's own key)."""
         ...
 
+    def delete_prefix(self, bucket: str, prefix: str) -> int:
+        """Delete all objects with the given prefix, every version and delete marker of them on a versioned bucket.
+        Returns the count of deleted objects (versions and markers counted one each)."""
+        ...
+
 
 class MinioStorage:
     """MinIO / S3-compatible storage implementation."""
@@ -132,6 +137,24 @@ class MinioStorage:
 
         self.client.copy_object(bucket, dest_key, CopySource(bucket, source_key))
 
+    def delete_prefix(self, bucket: str, prefix: str) -> int:
+        from minio.deleteobjects import DeleteObject
+
+        # include_version: on a versioned bucket a plain delete only adds a delete marker and leaves every earlier
+        # version readable, so the purge names each version and marker. On an unversioned bucket this is the same list.
+        objects_to_delete = [
+            DeleteObject(obj.object_name, getattr(obj, "version_id", None))
+            for obj in self.client.list_objects(bucket, prefix=prefix, recursive=True, include_version=True)
+        ]
+        if not objects_to_delete:
+            return 0
+        errors = list(self.client.remove_objects(bucket, objects_to_delete))
+        if errors:
+            error_codes = [getattr(e, "code", str(e)) for e in errors]
+            logger.warning("Errors removing %d objects with prefix %s: %s", len(errors), prefix, error_codes)
+            raise RuntimeError(f"Failed to delete {len(errors)} objects with prefix {prefix}: {error_codes}")
+        return len(objects_to_delete)
+
 
 class MemoryStorage:
     """Thread-safe in-memory object storage for tests and development."""
@@ -171,6 +194,12 @@ class MemoryStorage:
         if item is None:
             raise KeyError(f"Object {bucket}/{source_key} not found")
         self.objects[(bucket, dest_key)] = (bytes(item[0]), item[1])
+
+    def delete_prefix(self, bucket: str, prefix: str) -> int:
+        matching_keys = [k for b, k in self.objects if b == bucket and k.startswith(prefix)]
+        for k in matching_keys:
+            self.objects.pop((bucket, k), None)
+        return len(matching_keys)
 
 
 _storage_singleton: StoragePort | None = None
