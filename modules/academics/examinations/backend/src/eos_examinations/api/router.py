@@ -12,7 +12,7 @@ getAssessmentScheme, replaceAssessmentScheme, activateAssessmentScheme, listExam
 updateExamCycle and changeExamCycleStatus; and the paper and session operations: listExamPapers, createExamPapers,
 getExamPaper, updateExamPaper, listExamSessions, scheduleExamSession, getExamSession, rescheduleExamSession and
 cancelExamSession; and the duty operations: listExamDuties, assignExamDuty, cancelExamDuty and listMyDuties; and the candidate operations: listCandidates, determineEligibility and overrideCandidateEligibility; and the marks
-operations: openMarksEntry, listMarks, enterMarks, submitMarks, moderateMarks and lockMarks; and the result operations: computeResults, approveResultsDepartment, approveResults,
+operations: openMarksEntry, listMarks, enterMarks, submitMarks, moderateMarks and lockMarks; and the result operations: computeResults, submitResultsForApproval,
 publishResults, listResults, listMyResults and reviseResult; and the hall-ticket operations: issueHallTickets,
 listHallTickets, withholdHallTicket, revokeHallTicket, listMyHallTickets and getHallTicketReport; and the result reports: getResultsPendingReport and getResultsSummaryReport."""
 
@@ -462,24 +462,14 @@ def compute_results(
     return _run(res.compute_results, db, a, exam_cycle_id, body)
 
 
-@router.post("/exam-cycles/{exam_cycle_id}/results/approve-department")
-def approve_results_department(
+@router.post("/exam-cycles/{exam_cycle_id}/results/submit-for-approval")
+def submit_results_for_approval(
     exam_cycle_id: str,
     body: dict | None = Body(None),
-    a: Actor = Depends(require(k.RESULT_APPROVE_DEPARTMENT, k.RESULT_APPROVE_ALL)),
+    a: Actor = Depends(require(k.RESULT_SUBMIT)),
     db: Session = Depends(get_db),
 ):
-    return _run(res.approve_results_department, db, a, exam_cycle_id, body)
-
-
-@router.post("/exam-cycles/{exam_cycle_id}/results/approve")
-def approve_results(
-    exam_cycle_id: str,
-    body: dict | None = Body(None),
-    a: Actor = Depends(require(k.RESULT_APPROVE_ALL)),
-    db: Session = Depends(get_db),
-):
-    return _run(res.approve_results, db, a, exam_cycle_id, body)
+    return _run(res.submit_results_for_approval, db, a, exam_cycle_id, body)
 
 
 @router.post("/exam-cycles/{exam_cycle_id}/results/publish")

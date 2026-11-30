@@ -348,6 +348,21 @@ class PersonAccount(Base, TenantMixin, TimestampMixin):
     linked_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class PersonStatus(Base, TenantMixin, TimestampMixin):
+    """A student-information person's status (`person.created` and `person.status-changed`), the source of the
+    eligibility input "student status" (FR-7). Kept as received: the module maps it to an outcome in domain/eligibility.py and
+    never decides what a status means for the person. One row per person; `status_as_of` is the envelope time of the event that
+    set it, so an older event never replaces a newer one."""
+
+    __tablename__ = f"{PREFIX}person_status"
+    __table_args__ = (UniqueConstraint("organisation_id", "person_id", name="uq_examinations_person_status"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    person_id: Mapped[str] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(String(40))
+    status_as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class RegistrationRef(Base, TenantMixin, TimestampMixin):
     """Read model of an enrolment-registration course registration (PRD section 9), the source of who may become a
     candidate. Written by the `course-registration.confirmed` and `.withdrawn` consumers (application/consumers.py).
@@ -378,7 +393,8 @@ class ResultRow(Base, TenantMixin, TimestampMixin):
     """One student's result in one course offering and exam cycle, one row per version (PRD FR-13 to FR-17). A revision adds
     a row with the next `version` and turns the previous one `superseded`; no row is deleted. `components` holds the
     contract's ComponentScore list as computed. `student_id` carries the canonical `person_id`. Status runs
-    computed, department_approved, approved, published (decision D4), or superseded."""
+    computed, pending_approval (in platform/workflow), approved, published, or superseded (`department_approved` is
+    legacy, from the retired module-owned approval)."""
 
     __tablename__ = f"{PREFIX}result"
     __table_args__ = (
@@ -406,6 +422,9 @@ class ResultRow(Base, TenantMixin, TimestampMixin):
     passed: Mapped[bool] = mapped_column(Boolean)
     status: Mapped[str] = mapped_column(String(20))
     computed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # The platform/workflow request the result was submitted in (its `examinations.result_set` id and the request id).
+    approval_set_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    approval_request_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     department_approved_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     department_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
@@ -502,6 +521,7 @@ TABLES = [
         ResultRow,
         HallTicketRow,
         PersonAccount,
+        PersonStatus,
         ProcessedEvent,
         AuditEntry,
     )

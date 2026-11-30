@@ -17,6 +17,7 @@ from eos_examinations.infrastructure.models import (  # noqa: E402
     HallTicketRow,
     MarkEntryRow,
     PersonAccount,
+    PersonStatus,
     ProcessedEvent,
     RegistrationRef,
     ResultRow,
@@ -43,6 +44,7 @@ class Subject:
             db.add_all(
                 [
                     PersonAccount(organisation_id=org, person_id=self.person, identity_user_id=self.user),
+                    PersonStatus(organisation_id=org, person_id=self.person, status="active", status_as_of=NOW),
                     CandidateRow(
                         id=self.candidate,
                         organisation_id=org,
@@ -161,6 +163,7 @@ def test_erasure_clears_personal_text_and_keeps_marks_and_results(org):
     assert ticket["reason"] is None and ticket["status"] == "withheld" and ticket["student_id"] == a.person
     assert after["examinations_exam_duty"][0]["cancel_reason"] is None
     assert after["examinations_person_account"] == []
+    assert after["examinations_person_status"] == []  # the copy of student-information's status goes too
     audit = after["examinations_audit_entry"][0]
     assert audit["before"] is None and audit["after"] is None and audit["reason"] is None
     assert "Asha" not in audit["summary"] and audit["action"] == "candidate.override"
@@ -175,6 +178,7 @@ def test_user_erased_event_erases_the_same_person_through_the_account_link(org):
     after = a.snapshot()
     assert after["examinations_candidate"][0]["override_reason"] is None
     assert after["examinations_person_account"] == []
+    assert after["examinations_person_status"] == []  # the copy of student-information's status goes too
     assert after["examinations_result"][0]["revision_reason"] is None
     assert b.snapshot() == before_b
 
@@ -241,6 +245,7 @@ def test_export_holds_the_persons_rows_only(org):
         "examinations_exam_duty": "staff_id",
         "examinations_registration_ref": "person_id",
         "examinations_person_account": "person_id",
+        "examinations_person_status": "person_id",
     }.items():
         assert len(data[table]) == 1 and data[table][0][column] in ids, table
     assert data["examinations_mark_entry"][0]["candidate_id"] == a.candidate
