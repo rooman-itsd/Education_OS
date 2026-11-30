@@ -59,6 +59,12 @@ AUDITED: tuple[str, ...] = (
     "identity.user.disabled",
     "identity.user.enabled",
     "identity.user.erased",
+    # student-information: a person's status, sign-in link and guardian consent (DPDP D7). Not person.created or
+    # person.updated: they carry names, and an audit record can never be erased, so a person's name must not be in one.
+    # Not the id-card events either: they carry the card number.
+    "student-information.person.status-changed",
+    "student-information.person.account-linked",
+    "student-information.person.guardian-consent-changed",
     # billing: subscription and invoice state (not the reminders, which change nothing)
     "billing.subscription.started",
     "billing.subscription.upgraded",
