@@ -11,6 +11,12 @@ All notable changes to this module. Follows Keep a Changelog, semver per module.
   No migration, no API change.
 
 ## [0.1.x]
+- Class generation (issues #325, #326; directions G, H, I): `POST /timetables/{id}/generate-classes` is served; publishing generates the classes (in a savepoint,
+  so a missing time zone never undoes publication); the job `timetable-attendance.generate-classes` (every 15 minutes by default, bounded window)
+  recovers what was missed; `close-expired-sessions` declares a five-minute default; both are registered through `application/jobs.py`. Class times are read in
+  the organisation's IANA zone (`eos_core.organisation`; no default zone: 409 `organisation_timezone_not_set`). A new or rescheduled class that overlaps another
+  of its section, instructor or room is refused with 409 `class_conflict`. See docs/reviewer-decisions.md section 12. Tests: `test_generation.py`,
+  `test_class_conflicts.py`.
 - The faculty-assignment consumers (`academic-management.faculty-assignment.created` and `.ended`, issue #326): `assignment_ref` is
   now filled by events, so a class can name its instructor assignment on a real stack (until now only tests wrote it, and
   `POST /scheduled-classes` answered 422 `unknown_instructor_assignment`). `faculty_id` is stored as `instructor_id`: the identity

@@ -1,6 +1,6 @@
 [project]
 name = "eos-examinations"
-version = "0.1.0"
+version = "0.2.0"
 description = "Education OS module: examinations (backend)"
 requires-python = ">=3.12"
 dependencies = [
@@ -26,3 +26,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# platform/tenancy's per-person export finds what this module holds about a person here (ADR-0009).
+[project.entry-points."eos.person_data"]
+examinations = "eos_examinations.personal_data:PERSON_DATA"

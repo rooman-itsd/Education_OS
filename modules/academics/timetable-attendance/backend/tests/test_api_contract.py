@@ -35,6 +35,7 @@ IMPLEMENTED = {
     "listTimetableConflicts": ("get", "/timetables/{timetable_id}/conflicts"),
     "publishTimetable": ("post", "/timetables/{timetable_id}/publish"),
     "unpublishTimetable": ("post", "/timetables/{timetable_id}/unpublish"),
+    "generateScheduledClasses": ("post", "/timetables/{timetable_id}/generate-classes"),
 }
 
 

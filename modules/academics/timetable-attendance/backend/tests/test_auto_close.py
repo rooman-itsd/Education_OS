@@ -415,24 +415,25 @@ def test_the_job_runs_only_in_the_events_own_organisation(lesson, other_org, mon
 
 
 def test_the_declaration_follows_the_scheduler_contract():
-    assert set(JOBS) == {"timetable-attendance.close-expired-sessions"}
+    assert set(JOBS) == {"timetable-attendance.close-expired-sessions"}  # auto_close's own; jobs.JOBS adds generation's
     spec = JOBS[JOB_KEY]
     assert (spec["scope"], spec["idempotent"]) == ("organisation", True)
     assert spec["description"]
     project = tomllib.loads((MODULE / "backend" / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     points = project["entry-points"]
-    assert points["eos.scheduler_jobs"] == {
-        "timetable-attendance": "eos_timetable_attendance.application.auto_close:JOBS"
-    }
+    assert points["eos.scheduler_jobs"] == {"timetable-attendance": "eos_timetable_attendance.application.jobs:JOBS"}
+    from eos_timetable_attendance.application import jobs
+
+    assert JOB_KEY in jobs.JOBS and set(jobs.JOBS) == set(jobs.HANDLERS)  # every declared job has its handler
     (entry_point,) = points["eos.scheduler_jobs"]
     assert JOB_KEY.startswith(f"{entry_point}.")  # the scheduler: a job key starts with its entry point's name
-    assert "default_cron" not in spec  # a default is seeded for platform jobs only; none is invented here
+    assert spec["default_cron"] == "*/5 * * * *"  # approved direction H: every five minutes
 
 
 def test_the_declaration_is_accepted_by_the_scheduler_itself():
     jobs_module = pytest.importorskip("eos_scheduler.application.jobs", reason="eos_scheduler is not on PYTHONPATH")
     job = jobs_module.Job.declare("timetable-attendance", JOB_KEY, JOBS[JOB_KEY])
-    assert (job.scope, job.idempotent, job.default_cron) == ("organisation", True, None)
+    assert (job.scope, job.idempotent, job.default_cron) == ("organisation", True, "*/5 * * * *")
 
 
 def test_the_manifest_and_the_contract_declare_the_job():

@@ -63,7 +63,7 @@ from ..infrastructure.models import (
     TermRef,
     as_utc,
 )
-from . import auto_close
+from . import jobs
 
 log = logging.getLogger("eos.timetable_attendance")
 
@@ -532,10 +532,14 @@ def on_account_linked(db: Session, event) -> str:
 
 
 def on_job_due(db: Session, event) -> str:
-    """`scheduler.job.due` for this module's own job (FR-11); another module's job is not ours and is not recorded."""
-    if not isinstance(event.payload, dict) or event.payload.get("job") != auto_close.JOB_KEY:
+    """`scheduler.job.due` for one of this module's own jobs (FR-11 session closure, FR-5 class generation); another module's
+    job is not ours and is not recorded."""
+    if not isinstance(event.payload, dict):
         return IGNORED
-    return _receive(db, event, auto_close.run)
+    handler = jobs.HANDLERS.get(event.payload.get("job"))
+    if handler is None:
+        return IGNORED
+    return _receive(db, event, handler)
 
 
 # Registered in pyproject.toml under `eos.event_consumers`; module.yaml `consumes_events` lists the same names.
