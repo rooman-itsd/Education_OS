@@ -85,3 +85,18 @@ See `module.yaml`. This module must not import code from any other module under 
 
 ## Porting this module to another repo
 Follow [docs/architecture/module-standard.md](../../../docs/architecture/module-standard.md#portability-checklist).
+
+## Erasure and export (DPDP, ADR-0009)
+- **Starts from** `identity.user.erased` and `student-information.person.erased` (consumers in `application/consumers.py`, logic in
+  `backend/src/eos_examinations/personal_data.py`). Rows are matched on the columns naming the person (`student_id`, `staff_id`,
+  `person_id`, the account link), never on `*_by` columns, always within the event's organisation; the person's other id is found
+  through `person_account`. Replays change nothing; each event id is recorded in `processed_event`.
+- **Deleted:** the person's `person_account` rows.
+- **Anonymised (set to NULL):** the override reason and the reason details of a candidate's eligibility (the reason codes stay), moderation
+  remarks on marks, the revision reason of a result, the reason a hall ticket was withheld or revoked, the cancellation reason of a duty; in
+  `audit_entry`, for the person's own rows, `before`, `after` and `reason` become NULL and `summary` becomes `[erased]` (actor, action, entity and
+  time stay).
+- **Kept, because university regulations require it:** candidate eligibility status, marks (including moderation deltas), results, grades and grade points,
+  hall-ticket numbers and status, registration references, all under the subject id, which now names a tombstone.
+- **Export:** `PERSON_DATA` lists every table and returns the person's rows from each (candidate, mark entry, result, hall ticket, duty,
+  registration reference, person account, audit entries); what remains after an erasure is what it shows.
