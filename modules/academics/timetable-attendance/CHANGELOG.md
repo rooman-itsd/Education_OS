@@ -3,6 +3,14 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+
+## [0.2.0]
+- Per-person erasure and export (DPDP D8/D9, #148, ADR-0009): consumes `identity.user.erased` and
+  `student-information.person.erased`, anonymises names, remarks, correction reasons and audit detail, deletes `person_account`
+  rows, keeps attendance status and dates (exam eligibility); contributes to the per-person export on `eos.person_data`.
+  No migration, no API change.
+
+## [0.1.x]
 - The faculty-assignment consumers (`academic-management.faculty-assignment.created` and `.ended`, issue #326): `assignment_ref` is
   now filled by events, so a class can name its instructor assignment on a real stack (until now only tests wrote it, and
   `POST /scheduled-classes` answered 422 `unknown_instructor_assignment`). `faculty_id` is stored as `instructor_id`: the identity
