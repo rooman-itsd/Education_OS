@@ -3,6 +3,15 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Per-person export (DPDP s.11, gap D8, #148; ADR-0009). `GET /organisation/people/export?person_id=&user_id=`
+  (new key `tenancy:person:export`, org-admin) and `GET /admin/organisations/{id}/people/export` (super admin,
+  `platform:organisation:export`) return one JSON document about one person, named by the student-information person
+  id, the identity user id or both: each module's contribution from the new `eos.person_data` entry point (and its
+  `resolve`, which maps a person to the linked account and back), the person's `identity_user` row with secrets
+  redacted, and every other organisation table's rows whose subject column (`person_id`, `student_id`, `user_id`,
+  `identity_user_id`, `applicant_user_id`, ...) holds one of the ids. A failing contributor is listed in `incomplete`.
+  Reads in a session that begins in the organisation's scope (row-level security applies). Event
+  `tenancy.person.exported` (ids and counts). Contract 0.5.0 (additive).
 - Consent at registration is recorded (DPDP, #148). `POST /register` already refused `accepted_terms: false`; the
   organisation now also keeps which version of the Terms of Service and Privacy Notice was accepted
   (`terms_version`, from `EOS_TERMS_VERSION`, default `2026-11-20`), when (`terms_accepted_at`) and by which user

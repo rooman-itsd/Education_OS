@@ -75,6 +75,27 @@ nightly and 8 weekly copies, plus the second location).
 them, and a legal-retention exception for `billing_invoice` is a decision for the lead (an issue is to be
 opened), so the purge today removes them.
 
+## Per-person export (DPDP s.11; ADR-0009)
+A data principal may ask the institution what it holds about them. `GET /organisation/people/export` (key
+`tenancy:person:export`, org-admin, own organisation) and `GET /admin/organisations/{id}/people/export` (super admin,
+`platform:organisation:export`) take `person_id` (student-information), `user_id` (identity) or both, and return one
+JSON document, served as `person-<id>-export-<date>.json` (`application/people.py`):
+
+- `modules`: each module registered on the `eos.person_data` entry point answers for its own tables
+  (`PERSON_DATA = {"tables", "export", "resolve"?}` in the module, as platform/search's providers are found). A module
+  decides which rows are the person's, never rows where the person only acted on someone else. `resolve` lets a module
+  add the person's other id (student-information maps a person to the linked account and back), so either id is enough.
+- `account`: the person's `identity_user` row, secrets redacted.
+- `tables`: every other table with `organisation_id`, the organisation's rows whose subject column (`person_id`,
+  `student_id`, `user_id`, `identity_user_id`, `applicant_user_id`, `member_id`, `requester_id`, ...) holds one of the
+  ids. So a module without a contributor is still covered.
+- `incomplete` names a module whose contribution failed; its data is missing, and the reader can see that.
+
+The rows are read in a session that begins in the organisation's scope (row-level security on PostgreSQL) and every
+query filters on the organisation. `tenancy.person.exported` records who exported whom (ids and counts). After an
+erasure (`DELETE /identity/users/{id}`, `DELETE /student-information/people/{id}`), the same export shows what remains,
+which is what the law keeps.
+
 ## Data
 Schema `tenancy`: `organisation` (with `terms_version`, `terms_accepted_at` and `terms_accepted_by`, the consent
 recorded at registration, #148; and `delete_after`, `deletion_requested_by/at` and `status_before_deletion`
