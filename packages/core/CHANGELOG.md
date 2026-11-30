@@ -4,6 +4,9 @@ All notable changes to `eos-core`. Follows Keep a Changelog, semver per package.
 
 ## Unreleased
 
+### Removed
+- Removed the legacy `eos_core.notify` email stub now that `tenancy` sends via `platform/notification` and `eos_testing` / `apps/backend` no longer depend on it (#742, #743).
+
 ### Fixed
 - Tokens tolerate `CLOCK_LEEWAY_SECONDS` (30) of clock difference on `iat`, `nbf` and `exp`, in `decode_token` and
   for Keycloak tokens (`oidc.decode_realm_token`): a token issued a moment "in the future" by another clock, or just

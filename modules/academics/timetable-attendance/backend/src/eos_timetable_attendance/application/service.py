@@ -601,10 +601,9 @@ def publish_timetable(db: Session, a: Actor, timetable_id: str) -> dict:
     by one. Refused with 409 when it is already published, when a blocking conflict remains (the response lists them),
     or when its academic period is not a known term. Publishes timetable.published and audits it.
 
-    NOT DONE HERE, by decision (docs/reviewer-decisions.md, section 10): the contract says publishing also generates
-    the scheduled classes. That needs the organisation's time zone to turn each slot's wall-clock times into instants,
-    and no source for it exists yet, so no class is generated and the event reports `scheduled_class_count: 0`.
-    `POST /timetables/{id}/generate-classes` is not served either."""
+    Publishing also generates the timetable's scheduled classes (FR-5, approved direction H), in a savepoint of its own
+    (application/generation.py): if that cannot be done (the organisation has no time zone yet, say), the timetable is still
+    published, the event reports `scheduled_class_count: 0`, and the reconciliation job creates the classes later."""
     row = _timetable(db, timetable_id, lock=True)
     timetable = _timetable_domain(row)
     blocking = cf.blocking(_found_conflicts(db, row))
@@ -620,6 +619,9 @@ def publish_timetable(db: Session, a: Actor, timetable_id: str) -> dict:
     before, after = _apply(
         row, {"status": plan.timetable.status, "version": plan.timetable.version, "published_at": published_at}
     )
+    from . import generation  # late: generation imports this module
+
+    generated = generation.generate_on_publication(db, a, row)
     _publish(
         db,
         a,
@@ -630,7 +632,7 @@ def publish_timetable(db: Session, a: Actor, timetable_id: str) -> dict:
             "department_id": row.department_id,
             "version": row.version,
             "published_at": iso(published_at),
-            "scheduled_class_count": 0,
+            "scheduled_class_count": generated,
         },
     )
     _audit(db, a, "timetable.published", "timetable", row, before=before, after=after)

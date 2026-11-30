@@ -250,7 +250,7 @@ paths:
     post:
       tags: [timetables, scheduled-classes]
       summary: Generate scheduled classes for a published timetable
-      description: Idempotent; creates only missing (slot, date) occurrences in the range (FR-5).
+      description: "Idempotent; creates only missing (slot, date) occurrences in the range (FR-5). Each slot's wall-clock times are read in the organisation's IANA time zone (409 organisation_timezone_not_set when it has none: no zone is guessed) and stored as UTC. 409 timetable_not_published for a timetable that is not published. Occurrences whose instructor assignment is unknown or ended, or that clash with an existing class, are skipped and counted. Also done when a timetable is published, and by the generate-classes scheduler job."
       operationId: generateScheduledClasses
       x-permission: timetable-attendance:scheduled-class:write
       requestBody:
@@ -280,6 +280,12 @@ paths:
                     type: integer
                   skipped_existing:
                     type: integer
+                  skipped_unassignable:
+                    type: integer
+                    description: Occurrences skipped because the slot's instructor assignment is unknown or ended
+                  skipped_conflicting:
+                    type: integer
+                    description: Occurrences skipped because they clash with an existing class of the section, instructor or room
         "404":
           $ref: "#/components/responses/NotFound"
         "409":

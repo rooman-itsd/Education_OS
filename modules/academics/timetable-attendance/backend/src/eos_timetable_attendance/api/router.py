@@ -18,6 +18,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..application import access as k
+from ..application import generation
 from ..application import service as svc
 from ..application.access import Actor
 from ..application.errors import TimetableAttendanceError
@@ -100,6 +101,16 @@ def publish_timetable(
     timetable_id: str, a: Actor = Depends(require(k.TIMETABLE_PUBLISH)), db: Session = Depends(get_db)
 ):
     return _run(svc.publish_timetable, db, a, timetable_id)
+
+
+@router.post("/timetables/{timetable_id}/generate-classes")
+def generate_scheduled_classes(
+    timetable_id: str,
+    body: dict | None = Body(None),
+    a: Actor = Depends(require(k.SCHEDULED_CLASS_WRITE)),
+    db: Session = Depends(get_db),
+):
+    return _run(generation.generate_for_timetable, db, a, timetable_id, body)
 
 
 @router.post("/timetables/{timetable_id}/unpublish")
