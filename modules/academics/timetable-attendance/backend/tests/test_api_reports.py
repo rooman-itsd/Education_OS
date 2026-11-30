@@ -42,7 +42,7 @@ def term_room(client, org):
         (
             "2026-11-02T09:00:00+00:00",
             "2026-11-02T13:00:00+00:00",
-            "2026-11-03T08:30:00+00:00",
+            "2026-11-03T07:00:00+00:00",
             "2026-11-03T09:00:00+00:00",
         ),
         (
@@ -61,10 +61,10 @@ def term_room(client, org):
         else:
             room.held(statuses, when)
     # an open session and a cancelled class never count
-    open_class = room.new_class("2026-11-03T09:30:00+00:00")
+    open_class = room.new_class("2026-11-03T05:00:00+00:00")
     s = room.open(open_class["id"], headers=room.admin)
     room.mark(s["id"], {a: "absent"}, headers=room.admin)
-    cancelled = room.new_class("2026-11-03T08:45:00+00:00")
+    cancelled = room.new_class("2026-11-03T03:00:00+00:00")
     s = room.open(cancelled["id"])
     room.mark(s["id"], {a: "absent"})
     ok(client.post(f"{BASE}/scheduled-classes/{cancelled['id']}/cancel", headers=room.admin))
