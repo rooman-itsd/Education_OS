@@ -7,6 +7,9 @@ events:
   - name: tenancy.organisation.registered
     description: A new organisation signed up and chose an academy type. Billing starts the trial; identity creates the admin user. terms_version is the Terms of Service / Privacy Notice version the admin accepted.
     payload: { organisation_id: uuid, slug: string, academy_type: string, admin_email: string, terms_version: string }
+  - name: tenancy.organisation.terms_accepted
+    description: An organisation administrator accepted the Terms of Service / Privacy Notice version in force, on the organisation's behalf, after the version changed (POST /organisation/terms/accept). previous_version is the version it replaces (null when none was kept). The first acceptance is in tenancy.organisation.registered.
+    payload: { organisation_id: uuid, terms_version: string, previous_version: string, accepted_by: uuid, accepted_at: date-time }
   - name: tenancy.organisation.verified
     description: Admin email verified. The organisation now waits for super admin approval of its academic package.
     payload: { organisation_id: uuid, academy_type: string }
