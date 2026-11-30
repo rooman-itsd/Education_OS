@@ -3,6 +3,12 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Results lifecycle (issue #325, directions L and M): migration `ex_0013` adds `moderation_completed_at` and `moderation_completed_by` to `examinations_exam_paper`
+  (nullable, no row changed). `completeModeration` (`POST /papers/{id}/moderation/complete`, the assigned moderator) is required before `lockMarks`
+  (409 `moderation_not_completed`); after it `moderateMarks` answers 409 `moderation_completed`; the results-pending report's `awaiting_lock` stage now has
+  papers. Results carry `marks_obtained`, `maximum_marks`, `percentage`, `outcome` (`pass`, `fail`, or `absent` when no component was sat), `absent_components`,
+  `revision` and `exam_cycle_name`; grading is unchanged (how an absent result is graded is an open policy question). See docs/reviewer-decisions.md section 24.
+  Tests: `test_api_result_fields.py`, `test_api_marks.py`, `test_api_result_reports.py`, `test_migrations.py` (ex_0013).
 - Results approval through platform/workflow (issue #325, approved direction A): migration `ex_0012` adds `approval_set_id` and
   `approval_request_id` to `examinations_result` (no row changes). `submitResultsForApproval` (`POST /exam-cycles/{id}/results/submit-for-approval`,
   key `result:submit`) replaces `approveResultsDepartment` and `approveResults` (removed, with the keys `result:approve-department` and

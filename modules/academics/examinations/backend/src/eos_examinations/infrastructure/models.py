@@ -167,6 +167,9 @@ class ExamPaperRow(Base, TenantMixin, TimestampMixin):
     duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     title: Mapped[str | None] = mapped_column(String(200), nullable=True)  # ex_0002; set by updateExamPaper
     status: Mapped[str] = mapped_column(String(20))
+    # Set by `completeModeration` (ex_0013): the paper in `moderation` is locked only after it. None until then.
+    moderation_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    moderation_completed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
 
 class ExamSessionRow(Base, TenantMixin, TimestampMixin):

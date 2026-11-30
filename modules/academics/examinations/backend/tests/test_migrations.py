@@ -33,9 +33,10 @@ def _upgraded():
     return cfg, create_engine(url)
 
 
-def test_the_chain_is_ex_0001_to_ex_0012_with_one_head():
+def test_the_chain_is_ex_0001_to_ex_0013_with_one_head():
     script = ScriptDirectory.from_config(_config("sqlite://"))
-    assert script.get_heads() == ["ex_0012"]
+    assert script.get_heads() == ["ex_0013"]
+    assert script.get_revision("ex_0013").down_revision == "ex_0012"
     assert script.get_revision("ex_0012").down_revision == "ex_0011"
     assert script.get_revision("ex_0011").down_revision == "ex_0010"
     assert script.get_revision("ex_0010").down_revision == "ex_0009"
@@ -854,3 +855,23 @@ def test_ex_0012_adds_only_two_nullable_columns_and_an_index_and_changes_no_row(
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
         assert "approval_set_id" in _columns(conn, RESULT)
+
+
+# ------------------------------------------------------------------------------------------ ex_0013: moderation completed
+
+PAPER = f"{PREFIX}exam_paper"
+
+
+def test_ex_0013_adds_only_two_nullable_columns_and_changes_no_row():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, PAPER)
+        assert columns["moderation_completed_at"]["nullable"] and columns["moderation_completed_by"]["nullable"]
+    command.downgrade(cfg, "ex_0012")
+    with engine.connect() as conn:
+        columns = _columns(conn, PAPER)
+        assert "moderation_completed_at" not in columns and "moderation_completed_by" not in columns
+        assert "status" in columns and PAPER in inspect(conn).get_table_names()  # nothing else went
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert "moderation_completed_at" in _columns(conn, PAPER)

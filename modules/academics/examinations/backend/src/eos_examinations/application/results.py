@@ -138,7 +138,7 @@ def _offering_refs(db: Session, offering_ids: set[str]) -> dict[str, OfferingRef
 # ---------------------------------------------------------------- bodies
 
 
-def result_body(row: ResultRow, ref: OfferingRef | None = None) -> dict:
+def result_body(row: ResultRow, ref: OfferingRef | None = None, cycle_name: str | None = None) -> dict:
     """components.schemas.Result. The course facts come from the offering read model when it has them."""
     body = {
         "id": row.id,
@@ -155,9 +155,14 @@ def result_body(row: ResultRow, ref: OfferingRef | None = None) -> dict:
         "status": row.status,
         "approved_by": row.approved_by,
         "approval_request_id": row.approval_request_id,
+        "percentage": base._num(row.weighted_percent),
+        "revision": row.version,
+        **rs.standard_fields(row.components, row.passed),
         "published_at": iso(row.published_at),
         "revision_reason": row.revision_reason,
     }
+    if cycle_name is not None:
+        body["exam_cycle_name"] = cycle_name
     if ref is not None:
         for field, value in (("course_code", ref.course_code), ("course_title", ref.course_title)):
             if value is not None:
@@ -639,7 +644,14 @@ def list_results(
         offset,
     )
     refs = _offering_refs(db, {r.course_offering_id for r in rows})
-    return {"items": [result_body(r, refs.get(r.course_offering_id)) for r in rows], "total": total}
+    names = {
+        c.id: c.name
+        for c in db.scalars(repo.q(db, ExamCycleRow).where(ExamCycleRow.id.in_({r.exam_cycle_id for r in rows})))
+    }
+    return {
+        "items": [result_body(r, refs.get(r.course_offering_id), names.get(r.exam_cycle_id)) for r in rows],
+        "total": total,
+    }
 
 
 def list_my_results(db: Session, actor: Actor, exam_cycle_id: str | None) -> dict:
@@ -663,7 +675,10 @@ def list_my_results(db: Session, actor: Actor, exam_cycle_id: str | None) -> dic
         item = {
             "exam_cycle_id": cycle_id,
             "grade_point_average": base._num(average),
-            "results": [result_body(r, refs.get(r.course_offering_id)) for r in grouped[cycle_id]],
+            "results": [
+                result_body(r, refs.get(r.course_offering_id), None if cycle is None else cycle.name)
+                for r in grouped[cycle_id]
+            ],
         }
         if cycle is not None:
             item["exam_cycle_name"] = cycle.name

@@ -77,6 +77,7 @@ IMPLEMENTED = {
     "enterMarks": ("put", "/papers/{exam_paper_id}/marks"),
     "submitMarks": ("post", "/papers/{exam_paper_id}/marks/submit"),
     "moderateMarks": ("post", "/papers/{exam_paper_id}/moderation"),
+    "completeModeration": ("post", "/papers/{exam_paper_id}/moderation/complete"),
     "lockMarks": ("post", "/papers/{exam_paper_id}/lock"),
     "computeResults": ("post", "/exam-cycles/{exam_cycle_id}/results/compute"),
     "submitResultsForApproval": ("post", "/exam-cycles/{exam_cycle_id}/results/submit-for-approval"),
@@ -100,7 +101,7 @@ WIDENED = {  # the contract's descriptions: write-all widens write-department
 }
 WRITE_ALL = "examinations:assessment-scheme:write-all"
 # the marks operations that declare a 403; lockMarks declares none, but is refused for a missing key like the others (a gap)
-MARKS_OPERATIONS = {"openMarksEntry", "listMarks", "enterMarks", "submitMarks", "moderateMarks"}
+MARKS_OPERATIONS = {"openMarksEntry", "listMarks", "enterMarks", "submitMarks", "moderateMarks", "completeModeration"}
 PAPER_READ_OPERATIONS = {
     "listExamPapers",
     "getExamPaper",
@@ -568,11 +569,11 @@ def _all_operations():
 
 
 def test_every_operation_declares_401_and_answers_it(client):
-    """All 52 operations need a signed-in caller: the contract declares the 401 (the shared Unauthorized response, whose body
+    """All 53 operations need a signed-in caller: the contract declares the 401 (the shared Unauthorized response, whose body
     is the platform's `{"detail": ...}`) and the API answers it with no token, a token that is not a bearer one, and a
     token that does not verify. A 403 stays for a signed-in caller without the permission (tested per operation)."""
     operations = list(_all_operations())
-    assert len(operations) == 52
+    assert len(operations) == 53
     assert CONTRACT["components"]["responses"]["Unauthorized"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/AuthenticationError"
     }

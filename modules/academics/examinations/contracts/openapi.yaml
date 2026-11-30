@@ -978,13 +978,33 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /papers/{exam_paper_id}/moderation/complete:
+    parameters:
+      - $ref: "#/components/parameters/ExamPaperId"
+    post:
+      tags: [marks]
+      summary: Complete moderation of a paper
+      description: "Approved direction L: the assigned moderator states that moderation of a paper in moderation is complete (FR-11). Needs the caller's moderation duty on the paper and not their own evaluation of it. Idempotent: a paper already completed is returned unchanged. After it the marks are no longer adjusted (moderateMarks answers 409 moderation_completed) and lockMarks may run; before it lockMarks answers 409 moderation_not_completed."
+      operationId: completeModeration
+      x-permission: examinations:marks:moderate-assigned
+      responses:
+        "200":
+          description: The paper, with moderation_completed_at and moderation_completed_by set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExamPaper" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /papers/{exam_paper_id}/lock:
     parameters:
       - $ref: "#/components/parameters/ExamPaperId"
     post:
       tags: [marks]
       summary: Lock a paper's marks
-      description: Only after moderation; locked marks change only through result revision (FR-12).
+      description: Only after the moderator has completed moderation (409 moderation_not_completed before that); locked marks change only through result revision (FR-12).
       operationId: lockMarks
       x-permission: examinations:marks:lock
       responses:
@@ -1563,6 +1583,8 @@ components:
         exam_session_id: { type: [string, "null"], format: uuid, readOnly: true }
         candidate_count: { type: integer, readOnly: true }
         status: { $ref: "#/components/schemas/PaperStatus" }
+        moderation_completed_at: { type: [string, "null"], format: date-time, description: When the moderator completed moderation; null until then }
+        moderation_completed_by: { type: [string, "null"], format: uuid }
     CreateExamPapersRequest:
       type: object
       required: [exam_cycle_id, course_offering_id, component_codes]
@@ -1808,6 +1830,17 @@ components:
         approval_request_id: { type: [string, "null"], format: uuid, description: The platform/workflow request the result was submitted in }
         published_at: { type: [string, "null"], format: date-time }
         revision_reason: { type: [string, "null"] }
+        exam_cycle_name: { type: string, description: The exam cycle's name (examination/session) }
+        marks_obtained: { type: number, description: "Final marks (marks plus moderation) of the components the student sat; absent components add nothing" }
+        maximum_marks: { type: number, description: Sum of the maximum marks of every component of the scheme }
+        percentage: { type: number, description: The weighted percentage, the same value as weighted_percent }
+        revision: { type: integer, minimum: 1, description: The version of the result, the same value as version }
+        absent_components: { type: array, items: { type: string }, description: Codes of the components the student did not sit }
+        outcome: { $ref: "#/components/schemas/ResultOutcome" }
+    ResultOutcome:
+      type: string
+      enum: [pass, fail, absent]
+      description: "absent when the student sat no component at all (stated outright, not read from a zero); otherwise pass or fail by the pass rule. What an absent result is graded is academic policy that is not defined here"
     StudentCycleResult:
       type: object
       required: [exam_cycle_id, results]
