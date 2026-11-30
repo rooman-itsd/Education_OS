@@ -52,12 +52,9 @@ commits with your handler's writes), and your own failure never holds back other
 
 ## What this release does NOT do
 
-1. **Nothing runs the relay in a deployment yet.** `python -m eos_event_bus` is the process; the compose stack
-   needs a service for it (`infra/`). Until then events are recorded and delivered to nobody.
-2. **No broker transport.** `EVENT_BUS_TRANSPORT` accepts only `inprocess`; Redis Streams follows the broker ADR.
-3. **No audit record of a replay**: `platform/audit` is not built yet, so a replay is recorded on the
-   `eos.event_bus.audit` log.
-4. **Dead-lettered is derived from `EVENT_BUS_MAX_ATTEMPTS`.** Raising the limit returns dead-lettered events
+1. **No broker transport.** `EVENT_BUS_TRANSPORT` accepts only `inprocess`; Redis Streams follows the broker ADR. (`infra/docker/docker-compose.api.yml` now runs `python -m eos_event_bus` via its `relay` service.)
+2. **No `platform/audit` record of a replay yet.** Replays are still logged to `eos.event_bus.audit` rather than written to `platform/audit` via `packages/sdk`.
+3. **Dead-lettered is derived from `EVENT_BUS_MAX_ATTEMPTS`.** Raising the limit returns dead-lettered events
    to pending; lowering it dead-letters pending ones without a notice.
 5. **The stall notice is per process.** Two relays may each raise one for the same stall.
 
