@@ -3,6 +3,9 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- One fact per source entity: an event that names a `source_ref` already counted for that metric (the same offering,
+  faculty assignment or payment under a new event id, as a producer's republish for late consumers sends, #651) adds
+  nothing. The fact stays in the month it first happened. Reversals are unchanged.
 - Enabled in `apps/backend/config/modules.enabled.yaml` (`platform:`, mounted at `/api/v1/reporting`) and
   `apps/frontend/config/modules.enabled.yaml` (`reporting.department-reports` and
   `reporting.attendance-and-results-by-department` on the Department Admin and Management dashboards).
@@ -31,6 +34,7 @@ All notable changes to this module. Follows Keep a Changelog, semver per module.
 Contract 0.2.0: financial run summaries need `reporting:report:execute`; `client_token` is per requester.
 
 ### Fixed
+- Enforce financial category for definitions reading financial metrics (N10). Sensitivity is determined directly from the underlying metric definition (`metrics.BY_KEY[k].category`), and `create_definition` and `update_definition` reject custom report codes naming a financial metric unless categorized as `financial`.
 - Financial report data is restricted to roles that may run and export reports. A run of a `financial`
   definition (e.g. `fee-collection-summary`) answers 404 on `GET /executions/{id}` without
   `reporting:report:execute`, and the department-reports widget lists financial runs only to those roles. Faculty

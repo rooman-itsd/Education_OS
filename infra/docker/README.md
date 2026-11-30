@@ -265,7 +265,10 @@ which `docker-compose.api.yml` takes from `EOS_FORWARDED_ALLOW_IPS` in `.env.api
 by caller then treats all visitors as one, for example the integration hub's limit on unverified callbacks (#554).
 
 Set it to the address the nginx container reaches the API from: the same `<nginx-container-ip>` as the firewall rule
-above. Only that address: whoever is trusted can claim any visitor address.
+above. Only that address: whoever is trusted can claim any visitor address. It is the same address as
+`EOS_TRUSTED_PROXIES` (the API gateway's own setting, under "Rate limits" above): two things read it, so both are set.
+`tools/scripts/deploy-api-lxc.sh` writes both from the `PROXY_CTID` container's address when a key is missing, empty or
+loopback, and keeps a value naming another address; set them by hand only when it could not read that address.
 
 ```
 cd /opt/education-os
@@ -283,6 +286,15 @@ setting does not show there. To undo, remove the line and `$C up -d api`.
 One `uvicorn` process unless `EOS_API_WORKERS` is set in `.env.api` (`docker-compose.api.yml` passes it as
 `WEB_CONCURRENCY`). When and how to raise it, and how to measure: `../runbooks/scale-the-api.md`, section 3. Switch
 the connection pooler (below) on first.
+
+#### Entitlement gate cache
+
+Before every request to a module, the API's entitlement gate reads the organisation's entitlement and status and the
+user's status from the database (`apps/backend/src/eos_backend/gateway.py`); this was the largest single cost per
+request in the 20 Nov profile (`tests/performance/README.md`). `EOS_GATE_CACHE_SECONDS` in `.env.api` lets it reuse an
+answer for that many seconds (at most 300), per API process. The trade: a suspension, a disabled user or a plan change
+then applies within that many seconds rather than on the next request. Unset or 0 (the default): nothing is reused.
+After changing it, `$C up -d api`; `$C exec -T api printenv EOS_GATE_CACHE_SECONDS` shows the value the API has.
 
 ### Connection pooler (PgBouncer, #96)
 

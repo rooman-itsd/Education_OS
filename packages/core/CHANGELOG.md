@@ -5,6 +5,21 @@ All notable changes to `eos-core`. Follows Keep a Changelog, semver per package.
 ## Unreleased
 
 ### Fixed
+- Tokens tolerate `CLOCK_LEEWAY_SECONDS` (30) of clock difference on `iat`, `nbf` and `exp`, in `decode_token` and
+  for Keycloak tokens (`oidc.decode_realm_token`): a token issued a moment "in the future" by another clock, or just
+  before the host's clock was stepped, was refused as "not yet valid (iat)" on first use.
+
+### Added
+- `Settings.check_secrets()` (security review N21, October S7 follow-up): with `EOS_DEV_MODE` false it raises
+  `InsecureSettingsError` when `EOS_JWT_SECRET` is unset or the built-in development key (`DEV_JWT_SECRET`), or
+  shorter than 32 bytes. apps/backend calls it first thing in `create_app`, so such an API never starts.
+- `eos_core.workflow` (#325 Q10): `submit(db, organisation_id, *, chain_code, entity_type, entity_id, title,
+  requested_by, description=None, context=None, client_token=None) -> dict` sends a record for approval through
+  platform/workflow without importing it. It delegates to `hooks.submit`, None until the host wires it
+  (apps/backend does, to workflow's create-request use case); unwired it raises `WorkflowUnavailableError`, and a
+  refusal is `WorkflowRefusedError` with `code` `unknown_chain`, `chain_has_no_steps` or `invalid_request`.
+
+### Fixed
 - A request body or query with `NaN`, `Infinity`, `-Infinity`, `1e999` or a lone surrogate answers 422, not 500.
   `eos_core.http_errors.install_error_handlers(app)` (called by `create_app`) quotes such an input back as text in
   the usual `detail`; every other validation error is unchanged. Modules need no workaround.

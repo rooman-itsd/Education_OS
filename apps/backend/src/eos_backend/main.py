@@ -6,12 +6,15 @@ from contextlib import asynccontextmanager
 
 from eos_api_gateway import GatewaySettings, RateLimit, SecurityHeaders
 from eos_core import oidc
+from eos_core import workflow as workflow_hooks
 from eos_core.db import SessionLocal, init_db
 from eos_core.http_errors import install_error_handlers
 from eos_core.settings import settings
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import directories
+from .actor import ImpersonationContext
 from .gateway import EntitlementGate
 from .modules import enabled, middleware_only, router_for
 from .observability import REQUEST_ID, RequestContext, configure_logging, init_sentry
@@ -44,6 +47,12 @@ async def lifespan(app: FastAPI):
     identity.hooks.user_limit = billing.user_limit
     # eos_core verifies a Keycloak realm token (ADR-0006); identity owns the mapping to a user
     oidc.hooks.resolve_claims = identity.resolve_oidc_claims
+    # A module submits a record for approval through eos_core.workflow.submit without importing workflow (rule 1).
+    # Only when workflow is enabled: otherwise submit() raises WorkflowUnavailableError rather than importing it.
+    if any(e.kind == "platform" and e.name == "workflow" for e in enabled()):
+        from .workflow_hook import submit_request
+
+        workflow_hooks.hooks.submit = submit_request
     seed_super_admin = identity.seed_super_admin
 
     db = SessionLocal()
@@ -58,6 +67,8 @@ async def lifespan(app: FastAPI):
 def create_app(extra_routers: dict[str, APIRouter] | None = None) -> FastAPI:
     """Mount everything config/modules.enabled.yaml lists (platform services, feature modules, integrations),
     plus `extra_routers` (tests). Fails before serving anything if a listed entry is not installed."""
+    # Before anything else: outside dev mode a signing key anyone could know stops start-up (security review N21).
+    settings.check_secrets()
     entries = enabled()
     routers = {e.name: r for e in entries if (r := router_for(e)) is not None}
     mounted = sorted(e.name for e in entries if e.kind != "platform")
@@ -74,6 +85,8 @@ def create_app(extra_routers: dict[str, APIRouter] | None = None) -> FastAPI:
             "request, sign-ins included, counts against the proxy's address and one bucket. Set it to the proxy's "
             "address (platform/api-gateway/README.md)."
         )
+    # Innermost of all: the super admin behind an impersonation token, for every event the route publishes (actor.py).
+    app.add_middleware(ImpersonationContext)
     app.add_middleware(EntitlementGate)
     app.add_middleware(RateLimit, settings=gateway)
     app.add_middleware(
@@ -101,6 +114,7 @@ def create_app(extra_routers: dict[str, APIRouter] | None = None) -> FastAPI:
         app.include_router(router, prefix=f"/api/v1/{name}")
     for name, router in (extra_routers or {}).items():
         app.include_router(router, prefix=f"/api/v1/{name}")
+    directories.wire(app, set(mounted))
     return app
 
 

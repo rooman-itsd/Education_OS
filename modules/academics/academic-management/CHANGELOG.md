@@ -3,6 +3,23 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- The roster read model is now fed: `application/consumers.py` registers `roster.handle_event` for
+  enrolment-registration's `course-registration.confirmed`, `course-registration.withdrawn` and
+  `section-allocation.changed` events (entry point `eos.event_consumers`, `module.yaml` `consumes_events`). Until now
+  nothing delivered them, so `GET /offerings/{id}/roster` and the enrolled counts of `GET /me/offerings` stayed empty
+  outside the tests. The handler and its rules (once per envelope id, a withdrawal is never undone by a late
+  confirmation) are unchanged.
+- `faculty_directory` (the faculty-load report's names) reads the host's lookup from `app.state.faculty_directory`
+  instead of being replaced through `app.dependency_overrides`, which made FastAPI rebuild every dependency of every
+  request in the whole API (about 9 % of its CPU on 20 Nov, tests/performance/README.md). The default still refuses
+  (503 `faculty_directory_unavailable`) when no host lookup is set; tests may still override the dependency.
+- `POST /offerings/republish` (contract 0.3.0, permission `academic-management:offering:write`): the backfill for
+  consumers that started after offerings were created (issue #325). Announces every offering of the caller's
+  organisation again (`offering.created` with the course as it is now, and `offering.status-changed` with
+  `from_status` equal to `to_status`, the current status) and every section (`section.created`, then
+  `section.updated` with current capacity and status); returns `{offerings, sections, published}`. New envelope ids,
+  `occurred_at` now; changes no state and writes no audit entry. Run once per organisation after deploy (README).
+  `contracts/events.yaml` describes the republished form of the four events; payloads are unchanged.
 - Searchable for platform/search: `contracts/searchable.yaml` (type `course`; `course.created` and `course.updated` upsert, `course.archived` deletes) and a document provider on the `eos.search_documents` entry point. Indexes title, code, description, status and credits of active courses.
 - Frontend: `academic-management.faculty-load` widget (Department Admin dashboard, `size: 2x2`, permission
   `academic-management:faculty-load:read`) over `GET /faculty-load`: each faculty member's weekly contact hours in the

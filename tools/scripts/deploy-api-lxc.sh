@@ -110,17 +110,36 @@ EOF
   to_pve "$TMP/.env.api" /tmp/eos.env.api
   pve "pct push $CTID /tmp/eos.env.api $APP/infra/docker/.env.api --perms 600 && rm -f /tmp/eos.env.api"
 fi
-# The reverse proxy (nginx container PROXY_CTID) is the only peer whose X-Forwarded-For the API believes
-# (platform/api-gateway). Written when the key is missing, empty or still loopback (the old .env.api.example
-# value, which behind the proxy puts every client in one bucket); a value naming another address is kept.
+# The command, run inside the container, that sets KEY to ADDRESS in the env file FILE: written when the key is
+# missing, empty or still loopback (the old .env.api.example value, which behind the proxy puts every client in
+# one bucket); a value naming another address is kept. tools/scripts/tests/test_deploy_proxy_keys.py runs it.
+proxy_key_cmd() { # proxy_key_cmd KEY ADDRESS FILE
+  local key="$1" address="$2" file="$3"
+  echo "f=$file; { grep -q '^$key=.' \$f && ! grep -qE '^$key=[[:space:]]*(127\.|::1|localhost)' \$f; } || { sed -i '/^$key=/d' \$f; printf '\n$key=%s\n' $address >> \$f; }"
+}
+# The reverse proxy (nginx container PROXY_CTID) is the only peer whose X-Forwarded-For the API believes, and it is
+# set twice because two things read it: EOS_TRUSTED_PROXIES is platform/api-gateway's (rate limits per visitor) and
+# EOS_FORWARDED_ALLOW_IPS is uvicorn's (the client address and https the rest of the API sees, e.g. the
+# integration hub's limit on unverified callbacks). Both are the same address.
 proxy_ip="$(pve "pct exec $PROXY_CTID -- hostname -I" 2>/dev/null | awk '{print $1}' || true)"
 if [ -n "$proxy_ip" ]; then
-  in_ct "f=$APP/infra/docker/.env.api; { grep -q '^EOS_TRUSTED_PROXIES=.' \$f && ! grep -qE '^EOS_TRUSTED_PROXIES=[[:space:]]*(127\.|::1|localhost)' \$f; } || { sed -i '/^EOS_TRUSTED_PROXIES=/d' \$f; printf '\nEOS_TRUSTED_PROXIES=%s\n' $proxy_ip >> \$f; }"
+  for key in EOS_TRUSTED_PROXIES EOS_FORWARDED_ALLOW_IPS; do
+    in_ct "$(proxy_key_cmd "$key" "$proxy_ip" "$APP/infra/docker/.env.api")"
+  done
 else
-  echo "   could not read the address of container $PROXY_CTID: set EOS_TRUSTED_PROXIES in .env.api by hand" >&2
+  echo "   could not read the address of container $PROXY_CTID: set EOS_TRUSTED_PROXIES and EOS_FORWARDED_ALLOW_IPS in .env.api by hand" >&2
 fi
 # An .env.api from before the eos_app role: give the API its own database password, generated in the container.
 in_ct "grep -q '^EOS_APP_DB_PASSWORD=.' $APP/infra/docker/.env.api || printf '\nEOS_APP_DB_PASSWORD=%s\n' \"\$(openssl rand -hex 24)\" >> $APP/infra/docker/.env.api"
+# The command, run inside the container, that gives the env file FILE a signing key the API accepts outside dev mode
+# (eos_core Settings.check_secrets, security review N21): at least 32 bytes and not the built-in development key. A
+# missing, short or development key is replaced by a new random one, which signs everyone out once; a good key is
+# kept. tools/scripts/tests/test_deploy_jwt_secret.py runs it.
+jwt_secret_cmd() { # jwt_secret_cmd FILE
+  local file="$1"
+  echo "f=$file; v=\$(sed -n 's/^EOS_JWT_SECRET=//p' \$f | tail -n 1); { [ \$(printf %s \"\$v\" | wc -c) -ge 32 ] && [ \"\$v\" != 'dev-only-change-me-dev-only-change-me-32b' ]; } || { sed -i '/^EOS_JWT_SECRET=/d' \$f; printf '\nEOS_JWT_SECRET=%s\n' \"\$(openssl rand -hex 32)\" >> \$f; echo '   EOS_JWT_SECRET was missing or unsafe: a new one is set (everyone signs in again)'; }"
+}
+in_ct "$(jwt_secret_cmd "$APP/infra/docker/.env.api")"
 # Keycloak (profile `oidc`) publishes its port on the container's LAN address only, where the proxy reaches it.
 in_ct "grep -q '^KEYCLOAK_BIND=.' $APP/infra/docker/.env.api || { sed -i '/^KEYCLOAK_BIND=/d' $APP/infra/docker/.env.api; printf '\nKEYCLOAK_BIND=%s\n' $CT_IP >> $APP/infra/docker/.env.api; }"
 
@@ -141,6 +160,11 @@ in_ct "bash $APP/infra/autodeploy/install-api.sh"
 # Idempotent; takes the first backup straight away (infra/backup-dr/README.md).
 echo "==> installing the nightly database backup"
 in_ct "bash $APP/infra/backup-dr/install.sh"
+
+# ---------- 5c. host monitoring and uptime alerts ----------
+# Idempotent; starts the minute timer and runs a first check (infra/monitoring/README.md).
+echo "==> installing host monitoring and uptime alerts"
+in_ct "bash $APP/infra/monitoring/install.sh"
 
 # ---------- 6. proxy ----------
 if [ "$WIRE_PROXY" = 0 ]; then

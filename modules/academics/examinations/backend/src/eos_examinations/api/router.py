@@ -11,7 +11,8 @@ getGradingScheme, replaceGradingScheme, setDefaultGradingScheme, listAssessmentS
 getAssessmentScheme, replaceAssessmentScheme, activateAssessmentScheme, listExamCycles, createExamCycle, getExamCycle,
 updateExamCycle and changeExamCycleStatus; and the paper and session operations: listExamPapers, createExamPapers,
 getExamPaper, updateExamPaper, listExamSessions, scheduleExamSession, getExamSession, rescheduleExamSession and
-cancelExamSession; and the duty operations: listExamDuties, assignExamDuty, cancelExamDuty and listMyDuties."""
+cancelExamSession; and the duty operations: listExamDuties, assignExamDuty, cancelExamDuty and listMyDuties; and the candidate operations: listCandidates, determineEligibility and overrideCandidateEligibility; and the marks
+operations: openMarksEntry, listMarks, enterMarks, submitMarks, moderateMarks and lockMarks."""
 
 from __future__ import annotations
 
@@ -20,7 +21,10 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..application import access as k
+from ..application import candidates as cnd
 from ..application import duties as dty
+from ..application import marks as mks
+from ..application import my_schedule as mys
 from ..application import schedule as sch
 from ..application import service as svc
 from ..application.access import Actor
@@ -187,10 +191,10 @@ def list_exam_papers(
     status: str | None = None,
     limit: int = LIMIT,
     offset: int = OFFSET,
-    _: Actor = Depends(require(k.PAPER_READ)),
+    a: Actor = Depends(require(k.PAPER_READ_ASSIGNED)),
     db: Session = Depends(get_db),
 ):
-    return _run(sch.list_exam_papers, db, exam_cycle_id, course_offering_id, department_id, status, limit, offset)
+    return _run(sch.list_exam_papers, db, a, exam_cycle_id, course_offering_id, department_id, status, limit, offset)
 
 
 @router.post("/papers", status_code=201)
@@ -201,8 +205,10 @@ def create_exam_papers(
 
 
 @router.get("/papers/{exam_paper_id}")
-def get_exam_paper(exam_paper_id: str, _: Actor = Depends(require(k.PAPER_READ)), db: Session = Depends(get_db)):
-    return _run(sch.get_exam_paper, db, exam_paper_id)
+def get_exam_paper(
+    exam_paper_id: str, a: Actor = Depends(require(k.PAPER_READ_ASSIGNED)), db: Session = Depends(get_db)
+):
+    return _run(sch.get_exam_paper, db, a, exam_paper_id)
 
 
 @router.patch("/papers/{exam_paper_id}")
@@ -320,3 +326,119 @@ def list_my_duties(
     db: Session = Depends(get_db),
 ):
     return _run(dty.list_my_duties, db, a, include_past)
+
+
+@router.get("/candidates")
+def list_candidates(
+    exam_cycle_id: str | None = None,
+    exam_paper_id: str | None = None,
+    course_offering_id: str | None = None,
+    student_id: str | None = None,
+    eligibility_status: str | None = None,
+    reason_code: str | None = None,
+    limit: int = LIMIT,
+    offset: int = OFFSET,
+    a: Actor = Depends(require(k.CANDIDATE_READ_DEPARTMENT)),
+    db: Session = Depends(get_db),
+):
+    return _run(
+        cnd.list_candidates,
+        db,
+        a,
+        exam_cycle_id,
+        exam_paper_id,
+        course_offering_id,
+        student_id,
+        eligibility_status,
+        reason_code,
+        limit,
+        offset,
+    )
+
+
+@router.post("/exam-cycles/{exam_cycle_id}/eligibility-runs")
+def determine_eligibility(
+    exam_cycle_id: str,
+    body: dict | None = Body(default=None),
+    a: Actor = Depends(require(k.CANDIDATE_DETERMINE)),
+    db: Session = Depends(get_db),
+):
+    return _run(cnd.determine_eligibility, db, a, exam_cycle_id, body)
+
+
+@router.patch("/candidates/{candidate_id}")
+def override_candidate_eligibility(
+    candidate_id: str,
+    body: dict = Body(...),
+    a: Actor = Depends(require(k.CANDIDATE_OVERRIDE)),
+    db: Session = Depends(get_db),
+):
+    return _run(cnd.override_candidate_eligibility, db, a, candidate_id, body)
+
+
+@router.get("/me/exam-schedule")
+def get_my_exam_schedule(
+    date_from: str | None = None,
+    a: Actor = Depends(require(k.SESSION_READ_OWN)),
+    db: Session = Depends(get_db),
+):
+    return _run(mys.my_exam_schedule, db, a, date_from)
+
+
+# ---------------------------------------------------------------- marks
+
+
+@router.get("/papers/{exam_paper_id}/marks")
+def list_marks(
+    exam_paper_id: str,
+    a: Actor = Depends(require(k.MARKS_READ_ASSIGNED)),
+    db: Session = Depends(get_db),
+):
+    return _run(mks.list_marks, db, a, exam_paper_id)
+
+
+@router.put("/papers/{exam_paper_id}/marks")
+def enter_marks(
+    exam_paper_id: str,
+    body: dict = Body(...),
+    a: Actor = Depends(require(k.MARKS_ENTER_ASSIGNED)),
+    db: Session = Depends(get_db),
+):
+    return _run(mks.enter_marks, db, a, exam_paper_id, body)
+
+
+@router.post("/papers/{exam_paper_id}/marks-entry")
+def open_marks_entry(
+    exam_paper_id: str,
+    a: Actor = Depends(require(k.PAPER_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    return _run(mks.open_marks_entry, db, a, exam_paper_id)
+
+
+@router.post("/papers/{exam_paper_id}/marks/submit")
+def submit_marks(
+    exam_paper_id: str,
+    a: Actor = Depends(require(k.MARKS_ENTER_ASSIGNED)),
+    db: Session = Depends(get_db),
+):
+    return _run(mks.submit_marks, db, a, exam_paper_id)
+
+
+@router.post("/papers/{exam_paper_id}/moderation")
+def moderate_marks(
+    exam_paper_id: str,
+    body: dict = Body(...),
+    a: Actor = Depends(require(k.MARKS_MODERATE_ASSIGNED)),
+    db: Session = Depends(get_db),
+):
+    return _run(mks.moderate_marks, db, a, exam_paper_id, body)
+
+
+@router.post("/papers/{exam_paper_id}/lock")
+def lock_marks(
+    exam_paper_id: str,
+    a: Actor = Depends(require(k.MARKS_LOCK)),
+    db: Session = Depends(get_db),
+):
+    return _run(mks.lock_marks, db, a, exam_paper_id)
