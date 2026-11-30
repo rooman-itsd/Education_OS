@@ -5,7 +5,7 @@ in this module is written without it."""
 from __future__ import annotations
 
 from eos_core.db import scoped
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -235,3 +235,36 @@ def ref_row(db: Session, model, column, value: str, organisation_id: str):
     """The read-model row with this key in this organisation, or None. The organisation is named as well as scoped,
     so a handler never reads a row of another organisation even if the session scope were wrong."""
     return db.scalars(q(db, model).where(column == value, model.organisation_id == organisation_id)).first()
+
+
+def overlapping_classes(
+    db: Session,
+    starts_at,
+    ends_at,
+    *,
+    section_id: str,
+    instructor_id: str,
+    with_room: bool,
+    exclude_id: str | None = None,
+) -> list[ScheduledClassRow]:
+    """The organisation's classes that are not cancelled and overlap the window, narrowed to those that could share something with a
+    class of this section and instructor: the same section or instructor, or (when the caller has a room) any class that has a room,
+    because room labels are compared as normalised text, not in SQL. The domain's `class_conflicts.find` decides what clashes."""
+    shares = or_(ScheduledClassRow.section_id == section_id, ScheduledClassRow.instructor_id == instructor_id)
+    if with_room:
+        shares = or_(shares, ScheduledClassRow.location_label.is_not(None))
+    query = q(db, ScheduledClassRow).where(
+        ScheduledClassRow.status != "cancelled",
+        ScheduledClassRow.starts_at < ends_at,
+        ScheduledClassRow.ends_at > starts_at,
+        shares,
+    )
+    if exclude_id is not None:
+        query = query.where(ScheduledClassRow.id != exclude_id)
+    return list(db.scalars(query.order_by(ScheduledClassRow.starts_at, ScheduledClassRow.id)))
+
+
+def published_timetables(db: Session) -> list[TimetableRow]:
+    """The organisation's published timetables, oldest first: what the class-generation reconciliation walks."""
+    rows = db.scalars(q(db, TimetableRow).where(TimetableRow.status == "published"))
+    return sorted(rows, key=lambda r: (r.published_at is None, r.published_at, r.id))

@@ -11,6 +11,7 @@ from eos_core import events
 from eos_core.config import load_profiles
 from eos_core.db import scoped, utcnow
 from eos_core.entitlement import compute_entitlement
+from eos_core.organisation import InvalidTimezoneError, validate_timezone
 from eos_core.security import create_token
 from eos_core.settings import settings
 from eos_core.tenant import organisation_scope, platform_scope
@@ -324,6 +325,29 @@ def organisation_name(db: Session, organisation_id: str) -> str | None:
     with platform_scope():
         org = db.get(Organisation, organisation_id)
     return org.name if org else None
+
+
+def organisation_timezone(db: Session, organisation_id: str) -> str | None:
+    """The organisation's IANA time zone, or None when none is set. Published on the `eos.organisation_timezone` entry
+    point (eos_core.organisation), so a process that is not the API (the event-bus relay running a scheduled job's
+    handler) finds it too; a module that may not import tenancy reads it through eos_core."""
+    with platform_scope():
+        org = db.get(Organisation, organisation_id)
+    return org.timezone if org else None
+
+
+def set_timezone(db: Session, organisation_id: str, timezone: str | None) -> Organisation:
+    """Set (or clear, with None) the organisation's IANA time zone. 400 for a name that is not one."""
+    if timezone is not None:
+        try:
+            timezone = validate_timezone(timezone)
+        except InvalidTimezoneError as err:
+            raise TenancyError(str(err), 400) from err
+    org = get_organisation(db, organisation_id)
+    with platform_scope():
+        org.timezone = timezone
+        db.commit()
+    return org
 
 
 def organisation_id_for_slug(db: Session, slug: str) -> str | None:
