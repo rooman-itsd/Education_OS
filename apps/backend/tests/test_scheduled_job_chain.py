@@ -140,6 +140,8 @@ def test_timetable_attendance_defaults_run_end_to_end_with_the_installed_modules
     ticker = Ticker(jobs, SchedulerConfig(), clock=lambda: now)
     assert ticker.seed_organisation_defaults([org]) == 2 and ticker.seed_organisation_defaults([org]) == 0
 
+    seen: set[str] = set()  # the ticker's clock is frozen, so runs share a timestamp: tell rounds apart by run id, not by order
+
     def fire_and_collect() -> dict[str, Run]:
         with platform_scope(), SessionLocal() as db:
             for s in db.scalars(select(Schedule).where(Schedule.organisation_id == org)):
@@ -148,8 +150,10 @@ def test_timetable_attendance_defaults_run_end_to_end_with_the_installed_modules
         assert ticker.tick().fired >= 2
         _relay_until_quiet(Relay(InProcessTransport(discover_consumers()), EventBusConfig()))
         with platform_scope(), SessionLocal() as db:
-            runs = db.scalars(select(Run).where(Run.organisation_id == org).order_by(Run.started_at, Run.id)).all()
-            return {r.job: r for r in runs}  # the latest run of each job
+            runs = [r for r in db.scalars(select(Run).where(Run.organisation_id == org)).all() if r.id not in seen]
+            seen.update(r.id for r in runs)
+            assert len({r.job for r in runs}) == len(runs), "each job ran once in this round"
+            return {r.job: r for r in runs}  # the runs of this round only
 
     first = fire_and_collect()
     assert first[close].status == "succeeded", first[close].detail  # nothing is open: closes zero sessions, and says so
