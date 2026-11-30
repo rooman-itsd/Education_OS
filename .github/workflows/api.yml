@@ -83,3 +83,29 @@ jobs:
         env:
           INTEGRATION_HUB_TEST_POSTGRES_URL: postgresql+psycopg://eos:eos@localhost:5432/eos
         run: .venv/bin/python -m pytest platform/integration-hub/backend/tests/test_hub_postgres.py -q -rs
+
+  # The modules' own PostgreSQL suites: forced row-level security of every table and tenant isolation, as a role that
+  # cannot bypass it (examinations, timetable-attendance). Each is skipped without its
+  # *_TEST_POSTGRES_URL variable, so before this job they never ran in CI. tools/scripts/test-module-postgres.sh sets the
+  # variables, runs each suite on its own and FAILS when a suite skipped tests, because a skipped test proves nothing.
+  # Add a module's folder name to the list when it gets a PostgreSQL suite.
+  module-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: eos, POSTGRES_PASSWORD: eos, POSTGRES_DB: eos }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U eos" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: tools/scripts/py-setup.sh
+      - name: Module suites on Postgres
+        env:
+          PG_SERVER_URL: postgresql+psycopg://eos:eos@localhost:5432/eos
+        run: bash tools/scripts/test-module-postgres.sh examinations timetable-attendance
