@@ -10,6 +10,9 @@ import { loadLayouts } from "./dashboard/layouts";
 import { registry, registerEnabledModules } from "./modules";
 import { buildSearch, buildSections, moduleLabel, SUITES } from "./shell/navigation";
 import { ModulePage } from "./shell/ModulePage";
+import { loadNotice, type NoticeStatus } from "./privacy/api";
+import { PrivacyNoticeDialog } from "./privacy/PrivacyNoticeDialog";
+import { ProfilePage } from "./privacy/ProfilePage";
 import { computeEntitlement, loadPlans, loadProfiles } from "./tenant";
 
 const layouts = loadLayouts();
@@ -57,6 +60,8 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [loginSlug, setLoginSlug] = useState<string | undefined>();
   const [noticeOpen, setNoticeOpen] = useState(true);
+  // The Privacy Notice the signed-in user has not acknowledged yet (DPDP gap D16); null shows no dialog.
+  const [privacyNotice, setPrivacyNotice] = useState<NoticeStatus | null>(null);
   const route = useHashRoute();
 
   // preview-mode state
@@ -85,6 +90,21 @@ export function App() {
       }
     })();
   }, []);
+
+  // An organisation user who has not acknowledged the notice in force sees it first. Not the super admin (no
+  // organisation), and not under impersonation: the operator must never acknowledge for the person. A failure or a 404
+  // (an API without the route yet) shows nothing.
+  useEffect(() => {
+    setPrivacyNotice(null);
+    if (mode !== "app" || !session?.me.organisation_id || session.me.impersonated_by) return;
+    let live = true;
+    loadNotice().then((n) => {
+      if (live && n && !n.acknowledged) setPrivacyNotice(n);
+    });
+    return () => {
+      live = false;
+    };
+  }, [mode, session]);
 
   const previewProfile = profiles[academy]!;
   const previewEntitlement = useMemo(() => computeEntitlement(previewProfile, plans[planId]!), [previewProfile, planId]);
@@ -133,7 +153,7 @@ export function App() {
   // Each screen has its own title, so a screen reader announces where a sign-in, a sign-up or a page change landed.
   useEffect(() => {
     const parts = route.split("/");
-    const page = mode === "login" ? "Sign in" : mode === "signup" ? "Register your organisation" : parts[1] === "modules" && parts[3] ? moduleLabel(parts[3]) : "Dashboard";
+    const page = mode === "login" ? "Sign in" : mode === "signup" ? "Register your organisation" : parts[1] === "modules" && parts[3] ? moduleLabel(parts[3]) : route === "/profile" ? "Your profile" : "Dashboard";
     document.title = `${page} · Education OS`;
   }, [mode, route]);
 
@@ -150,9 +170,14 @@ export function App() {
   const trialNote = session?.trialEndsAt ? `Trial ends ${new Date(session.trialEndsAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}` : plan?.trial_days ? `Trial · ${plan.trial_days} days` : null;
 
   const moduleMatch = route.match(/^\/modules\/([^/]+)\/([^/]+)/);
+  // Your profile, with Your data: an organisation user's own page (the super admin has no organisation).
+  const hasProfile = mode === "app" && Boolean(session?.me.organisation_id);
+  const profileOpen = hasProfile && route === "/profile";
   const crumbs: Crumb[] = moduleMatch
     ? [{ label: "Education OS", href: "#/" }, { label: SUITES.find((s) => s.id === moduleMatch[1])?.label ?? moduleMatch[1]! }, { label: moduleLabel(moduleMatch[2]!) }]
-    : [{ label: "Education OS", href: "#/" }, { label: "Dashboard" }];
+    : profileOpen
+      ? [{ label: "Education OS", href: "#/" }, { label: "Your profile" }]
+      : [{ label: "Education OS", href: "#/" }, { label: "Dashboard" }];
 
   const notice =
     mode === "preview" && noticeOpen ? (
@@ -191,6 +216,7 @@ export function App() {
     ) : undefined;
 
   return (
+    <>
     <AppShell
       sidebar={{ sections: buildSections(profile, entitlement), currentHref: `#${route}`, homeHref: "#/" }}
       topbar={{
@@ -200,12 +226,15 @@ export function App() {
         accountSlot: previewControls,
         user: mode === "app" && session ? { name: session.me.name, role: roleTitle + (session.me.impersonated_by ? " · impersonated" : ""), email: session.me.email } : undefined,
         onSignOut: mode === "app" ? signOut : undefined,
+        onOpenProfile: hasProfile ? () => navigate("#/profile") : undefined,
       }}
       organisation={{ name: organisationName, detail: organisationDetail, connected: mode === "app" }}
       notice={notice}
       pageKey={route}
     >
-      {moduleMatch ? (
+      {profileOpen && session ? (
+        <ProfilePage name={session.me.name} email={session.me.email} role={roleTitle} organisation={organisationName} />
+      ) : moduleMatch ? (
         <ModulePage domain={moduleMatch[1]!} id={moduleMatch[2]!} entitlement={entitlement} canUpgrade={canUpgrade} onUpgrade={() => changePlan("standard")} />
       ) : (
         <div className="eos-dashboard">
@@ -229,5 +258,9 @@ export function App() {
         </div>
       )}
     </AppShell>
+    {privacyNotice?.version && (
+      <PrivacyNoticeDialog version={privacyNotice.version} organisation={session?.organisation?.name} onAccepted={() => setPrivacyNotice(null)} onSignOut={signOut} />
+    )}
+    </>
   );
 }

@@ -199,9 +199,11 @@ Tests run on 20 November 2026 against `72ce9d2f`, SQLite, with the repository's 
 
 **Gaps found here.**
 
-- **Export is super admin only** (`platform:organisation:export`). An institution cannot download its own data; it
-  must ask (the terms say so). Files are references only: platform/documents is not enabled, and when it is, the
-  export must include the files (gap D12).
+- **Export was super admin only** (`platform:organisation:export`). #757 adds `GET /organisation/export` for an
+  org-admin (`tenancy:organisation:export`): the same document for the caller's own organisation, once an hour
+  (429 `export_rate_limited`), audited through `tenancy.organisation.exported` with the administrator as actor and
+  `self_service: true`. Files are still references only: platform/documents is not enabled, and when it is, the
+  export must include the files (gap D12, the files part).
 - **The purge runs by hand.** Nothing schedules it (`platform/tenancy/README.md`, "Who runs the purge"); retention is
   kept only if a super admin runs `POST .../purge` after `delete_after` (gap D11).
 - **Stored files survive the purge.** The purge deletes `documents_document` rows but not the objects in storage;
@@ -305,7 +307,7 @@ student data at scale; **Medium** and **Low** after launch. Owners are suggestio
 | D9 | No erasure of one person across modules | Medium | Faizan, Himanshu | An erasure job by person keys over the same tables, with a per-person audit tombstone (needs an audit function like `audit_redact_organisation`) |
 | D10 | identity cannot update, disable or delete a user | High | Himanshu | `PATCH /identity/users/{id}` (name, email, roles, status) and `DELETE` or anonymise; also needed to offboard staff |
 | D11 | The organisation purge is not scheduled | Medium | Himanshu | A scheduler job that purges organisations past `delete_after`; until then a runbook step |
-| D12 | Export is super admin only; files are references only | Medium | Faizan | An org-admin export route; files included once documents is enabled |
+| D12 | Export is super admin only; files are references only | Medium | Faizan | **Org-admin export: #757** (`GET /organisation/export`, `tenancy:organisation:export`, once an hour per organisation, audited). Still open: files included once documents is enabled |
 | D13 | The purge leaves documents' stored files | Medium (before enabling documents) | Himanshu | documents consumes `tenancy.organisation.purged` and deletes the organisation's objects |
 | D14 | `NOTIFICATION_HISTORY_RETENTION_DAYS` is not implemented | Medium | Himanshu | A notification prune job (bodies and addresses), as audit and event-bus have |
 | D15 | Invoices are purged, GST law needs them kept | Medium | Faizan | Legal-retention exception for `billing_invoice` (keep, detach from the organisation), decided by counsel |

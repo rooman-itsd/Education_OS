@@ -38,6 +38,7 @@ consumes_events:
   - tenancy.organisation.purged
   - tenancy.entitlement.changed
   - tenancy.impersonation.started
+  - tenancy.person.exported
   - identity.user.created
   - identity.user.oidc_linked
   - identity.user.updated
@@ -47,6 +48,7 @@ consumes_events:
   - identity.notice.acknowledged
   - identity.data_request.submitted
   - identity.data_request.closed
+  - student-information.person.erased
   - student-information.person.status-changed
   - student-information.person.account-linked
   - student-information.person.guardian-consent-changed

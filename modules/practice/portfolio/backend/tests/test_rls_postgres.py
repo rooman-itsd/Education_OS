@@ -70,7 +70,7 @@ def pg():
         with engine.begin() as c:
             c.execute(text(f'GRANT USAGE ON SCHEMA public TO "{role}"'))
             for table in TABLES:
-                c.execute(text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON "{table.__tablename__}" TO "{role}"'))
+                c.execute(text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON "{table.name}" TO "{role}"'))
         try:
             yield engine, role
         finally:
@@ -107,7 +107,7 @@ def test_every_table_has_forced_tenant_isolation_policy(pg):
         forced = {
             r[0] for r in c.execute(text("SELECT relname FROM pg_class WHERE relrowsecurity AND relforcerowsecurity"))
         }
-    names = {t.__tablename__ for t in TABLES}
+    names = {t.name for t in TABLES}
     assert names <= policies, f"no tenant_isolation policy on {names - policies}"
     assert names <= forced, f"row security not forced on {names - forced}"
 

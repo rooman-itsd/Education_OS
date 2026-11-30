@@ -25,7 +25,11 @@ from conftest import (  # noqa: E402
 )
 from eos_core.db import SessionLocal  # noqa: E402
 from eos_timetable_attendance.application import generation  # noqa: E402
-from eos_timetable_attendance.infrastructure.models import AssignmentRef, ScheduledClassRow, TimetableSlotRow  # noqa: E402
+from eos_timetable_attendance.infrastructure.models import (  # noqa: E402
+    AssignmentRef,
+    ScheduledClassRow,
+    TimetableSlotRow,
+)
 
 CREATED = "timetable-attendance.scheduled-class.created"
 FINISHED = "timetable-attendance.job.finished"
