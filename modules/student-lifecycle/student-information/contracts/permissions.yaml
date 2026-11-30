@@ -15,6 +15,10 @@ permissions:
     description: Attach or remove documents on a person's record.
   - key: student-information:id-card:manage
     description: Issue or revoke a person's ID card.
+  - key: student-information:person:erase
+    description: >-
+      Erase a person (DPDP s.12(3), DELETE /people/{id}): the record is anonymised for good and
+      student-information.person.erased asks every module to erase what it holds. Organisation admins only.
 # Roles are granted here because platform/identity composes permissions only from the roles listed in
 # every contracts/permissions.yaml (eos_core.config.permissions_for); profiles name roles but hold no grants.
 # `registrar` is the module's own role; `org-admin`, `management` and `admissions-staff` are catalogue roles.
@@ -35,6 +39,7 @@ roles:
       - student-information:status:manage
       - student-information:document:manage
       - student-information:id-card:manage
+      - student-information:person:erase
   - name: management
     description: Management oversight, read only.
     grants:
