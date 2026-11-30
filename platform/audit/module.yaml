@@ -38,12 +38,14 @@ consumes_events:
   - tenancy.organisation.purged
   - tenancy.entitlement.changed
   - tenancy.impersonation.started
+  - tenancy.person.exported
   - identity.user.created
   - identity.user.oidc_linked
   - identity.user.updated
   - identity.user.disabled
   - identity.user.enabled
   - identity.user.erased
+  - student-information.person.erased
   - billing.subscription.started
   - billing.subscription.upgraded
   - billing.subscription.downgraded
