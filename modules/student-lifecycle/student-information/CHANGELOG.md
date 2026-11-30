@@ -4,6 +4,17 @@ All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-30
+- Erasing a person (DPDP s.12(3), gap D9, #148; ADR-0009): `DELETE /people/{id}` with the new key
+  `student-information:person:erase` (org-admin). Anonymises the row (names "Erased person", personal fields removed,
+  `erased_at` set; migration `student_information_0003`), deletes the person's documents and ID cards, blanks the free
+  text of their status and consent history. An erased person is 404 on every route, left out of `GET /people` and of
+  search (a `delete` trigger on the new event). Erasing again: 204, nothing published.
+- Event `student-information.person.erased` (`{organisation_id, person_id, identity_user_id, erased_at}`, no name):
+  every module erases what it holds for either id.
+- Per-person export (gap D8): `personal_data.PERSON_DATA` on the new `eos.person_data` entry point (tables, `export`,
+  `resolve`), read by platform/tenancy.
+
 ## [0.3.0] - 2026-11-20
 - Guardian's consent for minors (DPDP gap D7; the institution obtains verifiable consent offline, the platform records
   it and blocks nothing on it):

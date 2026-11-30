@@ -14,6 +14,14 @@ dependencies = [
 [project.optional-dependencies]
 test = ["pytest>=8", "httpx>=0.27", "eos-testing"]
 
+# The event bus finds this module's handlers here (platform/event-bus README, "Consuming an event").
+[project.entry-points."eos.event_consumers"]
+admissions = "eos_admissions.application.consumers:CONSUMERS"
+
+# platform/tenancy's per-person export finds what this module holds about a person here (ADR-0009).
+[project.entry-points."eos.person_data"]
+admissions = "eos_admissions.personal_data:PERSON_DATA"
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"

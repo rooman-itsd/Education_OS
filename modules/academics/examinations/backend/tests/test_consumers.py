@@ -126,6 +126,8 @@ def test_the_consumers_are_exactly_the_events_of_the_manifest_and_the_entry_poin
         "student-information.person.status-changed",
         "workflow.request.approved",  # test_api_results.py
         "workflow.request.rejected",
+        "identity.user.erased",  # test_person_erasure.py
+        "student-information.person.erased",
     }
     project = tomllib.loads((MODULE / "backend" / "pyproject.toml").read_text(encoding="utf-8"))
     entry = project["project"]["entry-points"]["eos.event_consumers"]

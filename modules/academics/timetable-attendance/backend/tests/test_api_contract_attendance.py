@@ -184,7 +184,7 @@ def test_class_and_attendance_bodies_match_the_contract(client, org):
     expect("getMySchedule", client.get(f"{BASE}/me/schedule", headers=student), 200)
     expect("getMyAttendanceSummary", client.get(f"{BASE}/me/attendance-summary", headers=student), 200)
     expect("getMyAttendanceHistory", client.get(f"{BASE}/me/attendance-history", headers=student), 200)
-    other = room.new_class("2026-11-03T09:30:00+00:00")
+    other = room.new_class("2026-11-03T05:00:00+00:00")
     room.open(other["id"], headers=h)
     cancelled = expect(
         "cancelScheduledClass", client.post(f"{BASE}/scheduled-classes/{other['id']}/cancel", headers=h), 200

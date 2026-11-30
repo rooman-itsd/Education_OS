@@ -17,6 +17,12 @@ All notable changes to this module. Follows Keep a Changelog, semver per module.
   *pending configuration* instead of "not required". `Candidate.pending_reasons` (additive) says why each input is pending. No
   attendance or dues source is wired, so no candidate becomes eligible automatically. See docs/reviewer-decisions.md section 21.
   Tests: `test_person_status.py`, `test_api_candidates.py`, `test_domain_eligibility.py`, `test_migrations.py` (ex_0011).
+
+## [0.2.0]
+- Per-person erasure and export (DPDP D8, D9, #148; ADR-0009): consumers for `identity.user.erased` and `student-information.person.erased`
+  (`application/consumers.py`) call `personal_data.erase`, which anonymises the person's rows and deletes their `person_account` rows; the
+  `eos.person_data` entry point (`personal_data.PERSON_DATA`) gives platform/tenancy the person's rows in every table. No migration.
+  Marks, results, grades and hall-ticket facts are kept (university regulations). Tests: `test_person_erasure.py`.
 - Student identity and the authentication contract (issue #325): migration `ex_0010` adds `examinations_person_account`, kept from
   `student-information.person.account-linked` (a new consumer); `/me/exam-schedule`, `/me/results` and `/me/hall-tickets` now find a student's rows
   by the person their account is linked to, with their own user id as the fallback while no link is known. All 53 operations declare `401`

@@ -34,7 +34,7 @@ def test_no_cross_tenant_leak_in_the_class_list(client, org, other_org):
 def test_another_organisations_ids_are_not_found_on_every_operation(client, org, other_org):
     mine, _, _, _ = held_room(client, org)
     theirs, c, s, record_id = held_room(client, other_org)
-    open_class = theirs.new_class("2026-11-03T09:10:00+00:00")
+    open_class = theirs.new_class("2026-11-03T06:00:00+00:00")
     open_session = theirs.open(open_class["id"])
     h = mine.admin
     calls = [
