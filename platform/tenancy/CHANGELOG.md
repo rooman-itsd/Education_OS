@@ -10,7 +10,7 @@ All notable changes to this module. Follows Keep a Changelog, semver per module.
   more is refused with 429, `{"code": "export_rate_limited", "retry_after": <seconds>}` and `Retry-After`. A
   super admin's export does not count; a failed export does not use the slot. `tenancy.organisation.exported`
   carries the administrator as actor and a new `self_service` flag (false for a super admin's export). Files stay
-  document references, as in the super admin's export. Migration `tenancy_0004` adds `last_self_export_at` to
+  document references, as in the super admin's export. Migration `tenancy_0005` adds `last_self_export_at` to
   `tenancy_organisation`. Contract 0.5.0 (additive).
 - The organisation's IANA time zone (decision D1): migration `tenancy_0004` adds `tenancy_organisation.timezone` (nullable, no default, no row
   changed). `PATCH /organisation` (permission `tenancy:organisation:manage`) sets or clears it with `{"timezone": "Asia/Kolkata"}`; any name

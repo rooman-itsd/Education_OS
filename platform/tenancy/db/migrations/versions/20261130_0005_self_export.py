@@ -2,8 +2,8 @@
 export, for the once-an-hour limit. No table is created here; tenancy_organisation stays the one table without
 organisation_id (see tenancy_0001). Nullable: no organisation has exported itself yet.
 
-Revision ID: tenancy_0004
-Revises: tenancy_0003
+Revision ID: tenancy_0005
+Revises: tenancy_0004
 Create Date: 2026-11-30
 """
 
@@ -12,8 +12,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "tenancy_0004"
-down_revision = "tenancy_0003"
+revision = "tenancy_0005"
+down_revision = "tenancy_0004"
 branch_labels = None
 depends_on = None
 
