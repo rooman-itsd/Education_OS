@@ -15,6 +15,7 @@ LOGIN_BURST="${LOGIN_BURST:-12}"
 HEALTH="$BASE/api/v1/health"
 LOGIN="$BASE/api/v1/identity/auth/login"
 failed=0
+api=""
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -26,7 +27,7 @@ check() { if [ "$1" = 0 ]; then pass "$2"; else fail "$2${3:+ ($3)}"; fi; }
 code="$(curl -sS -m 15 -D "$tmp/h" -o "$tmp/b" -w '%{http_code}' "$HEALTH" 2>"$tmp/err")" || code="000"
 ctype="$(grep -i '^content-type:' "$tmp/h" 2>/dev/null | tr -d '\r' | cut -d: -f2- | tr -d ' ')"
 case "$code:$ctype" in
-  200:application/json*) pass "/api/v1/health answers JSON from the API" ;;
+  200:application/json*) pass "/api/v1/health answers JSON from the API"; api=1 ;;
   200:text/html*) fail "/api/v1/health returns the web app's HTML: the public /api/ proxy does not reach the API" ;;
   *) fail "/api/v1/health answered $code ${ctype:-no content-type} $(head -c 200 "$tmp/err" 2>/dev/null)" ;;
 esac
@@ -50,17 +51,28 @@ if [ "${BASE#https://}" != "$BASE" ]; then
   esac
 fi
 
-# --- CORS: a foreign origin is not allowed (EOS_CORS_ORIGINS = the public URL only) ------------------------------
-acao="$(curl -sS -m 15 -D - -o /dev/null -X OPTIONS "$HEALTH" -H 'Origin: https://not-this-site.example' \
-  -H 'Access-Control-Request-Method: GET' 2>/dev/null | grep -i '^access-control-allow-origin:' | tr -d '\r')"
-case "$acao" in
-  *not-this-site.example* | *'*'*) fail "CORS allows a foreign origin ($acao)" ;;
-  *) pass "CORS refuses a foreign origin" ;;
-esac
+# --- CORS: the site's own origin is allowed and a foreign one is not (EOS_CORS_ORIGINS = the public URL only) ------
+cors_origin() {  # $1 = Origin header; prints the Access-Control-Allow-Origin the API answers, if any
+  curl -sS -m 15 -D - -o /dev/null -X OPTIONS "$HEALTH" -H "Origin: $1" -H 'Access-Control-Request-Method: GET' \
+    2>/dev/null | grep -i '^access-control-allow-origin:' | tr -d '\r' | cut -d: -f2- | sed 's/^ *//'
+}
+if [ -z "$api" ]; then
+  fail "CORS not checked: /api/ does not reach the API"
+else
+  own="$(cors_origin "$BASE")"
+  [ "$own" = "$BASE" ]; check $? "CORS allows the site's own origin ($BASE)" "got '${own:-none}'"
+  foreign="$(cors_origin https://not-this-site.example)"
+  case "$foreign" in
+    *not-this-site.example* | *'*'*) fail "CORS allows a foreign origin ($foreign)" ;;
+    *) pass "CORS refuses a foreign origin" ;;
+  esac
+fi
 
 # --- the sign-in burst is rate limited ----------------------------------------------------------------------------
 if [ "${SKIP_RATE_LIMIT:-0}" != 1 ]; then
-  email="launch-check-$RANDOM$RANDOM@example.invalid"
+  # example.com: the API refuses reserved domains (.invalid, .test, .localhost) with 422, which the sign-in limiter
+  # does not count (it counts 401/403). Nobody can own example.com, and the random local part matches no account.
+  email="launch-check-$RANDOM$RANDOM@example.com"
   got429=""
   for _ in $(seq 1 "$LOGIN_BURST"); do
     c="$(curl -sS -m 15 -D "$tmp/lh" -o /dev/null -w '%{http_code}' -X POST "$LOGIN" \
@@ -77,12 +89,14 @@ fi
 # --- TLS certificate --------------------------------------------------------------------------------------------
 if [ "${SKIP_TLS:-0}" != 1 ] && [ "${BASE#https://}" != "$BASE" ]; then
   host="${BASE#https://}"; host="${host%%/*}"
-  end="$(echo | openssl s_client -servername "$host" -connect "$host:443" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)"
-  if [ -z "$end" ]; then
+  cert="$(echo | openssl s_client -servername "$host" -connect "$host:443" 2>/dev/null | openssl x509 2>/dev/null)"
+  if [ -z "$cert" ]; then
     fail "TLS: could not read the certificate of $host"
   else
-    days=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
-    [ "$days" -gt 14 ]; check $? "TLS certificate valid for more than 14 days ($days left, until $end)"
+    end="$(printf '%s\n' "$cert" | openssl x509 -noout -enddate | cut -d= -f2)"
+    # -checkend is portable (GNU and BSD); it exits 0 when the certificate is still valid after that many seconds.
+    printf '%s\n' "$cert" | openssl x509 -noout -checkend $((14 * 86400)) >/dev/null
+    check $? "TLS certificate valid for more than 14 days (until $end)"
   fi
 fi
 
