@@ -3,6 +3,11 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Student identity and the authentication contract (issue #325): migration `ex_0010` adds `examinations_person_account`, kept from
+  `student-information.person.account-linked` (a new consumer); `/me/exam-schedule`, `/me/results` and `/me/hall-tickets` now find a student's rows
+  by the person their account is linked to, with their own user id as the fallback while no link is known. All 53 operations declare `401`
+  (`Unauthorized`, body `{"detail": ...}`) and a test calls each one without credentials. See docs/reviewer-decisions.md section 20.
+  Tests: `test_person_account.py`, `test_api_contract.py`, `test_migrations.py` (ex_0010).
 - Result reports and the Department Admin widget (issue #325, FR-16): `getResultsPendingReport` (`GET /reports/results-pending`, the data of the existing
   `results-pending` widget) and `getResultsSummaryReport` (`GET /reports/results-summary`) (`application/reports.py`), and the widget
   `examinations.results-summary` (`ResultsSummary.tsx`, key `report:read-department`; its journey in `department-admin.spec.ts` is no longer a `fixme`). A department head

@@ -16,7 +16,7 @@ Decisions (issue #325):
   issued one is the only one that can be withheld.
 - The ticket file belongs in `platform/documents`, whose client is not in `packages/sdk` yet: `document_id` stays null and the
   `hall-ticket.issued` event carries it as optional until the file is stored (docs/reviewer-decisions.md section 18).
-- Students read their own tickets (`GET /me/hall-tickets`), matched on the caller's user id as for the exam schedule."""
+- Students read their own tickets (`GET /me/hall-tickets`), matched on the person id the caller's account is linked to, as for the exam schedule."""
 
 from __future__ import annotations
 
@@ -262,7 +262,7 @@ def list_hall_tickets(
 
 def list_my_hall_tickets(db: Session, actor: Actor, exam_cycle_id: str | None) -> dict:
     """The caller's own tickets, current and revoked, newest cycle first."""
-    query = repo.q(db, HallTicketRow).where(HallTicketRow.student_id == actor.user_id)
+    query = repo.q(db, HallTicketRow).where(HallTicketRow.student_id.in_(repo.person_ids_for_user(db, actor.user_id)))
     if (checked := base._optional_id(exam_cycle_id, "exam_cycle_id")) is not None:
         query = query.where(HallTicketRow.exam_cycle_id == checked)
     rows = db.scalars(query.order_by(HallTicketRow.exam_cycle_id, HallTicketRow.issued_at, HallTicketRow.id))

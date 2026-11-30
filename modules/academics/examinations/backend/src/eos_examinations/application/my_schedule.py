@@ -33,11 +33,11 @@ from . import service as base
 from .access import Actor
 
 
-def _tickets_by_paper(db: Session, student_id: str) -> dict[str, str]:
+def _tickets_by_paper(db: Session, student_ids: tuple[str, ...]) -> dict[str, str]:
     """The status of the student's ticket for each paper it lists: the current ticket (issued or withheld) wins over a revoked
     one."""
     status: dict[str, str] = {}
-    rows = db.scalars(repo.q(db, HallTicketRow).where(HallTicketRow.student_id == student_id))
+    rows = db.scalars(repo.q(db, HallTicketRow).where(HallTicketRow.student_id.in_(student_ids)))
     for ticket in sorted(
         rows, key=lambda t: (t.status != "revoked", t.id)
     ):  # revoked first, so a current ticket overwrites it
@@ -49,7 +49,8 @@ def _tickets_by_paper(db: Session, student_id: str) -> dict[str, str]:
 def my_exam_schedule(db: Session, actor: Actor, date_from: str | None) -> dict:
     start = base._parse_date(date_from, "date_from") if date_from is not None else base.clock().date()
     since = datetime.combine(start, time.min, tzinfo=UTC)
-    candidates = list(db.scalars(repo.q(db, CandidateRow).where(CandidateRow.student_id == actor.user_id)))
+    ids = repo.person_ids_for_user(db, actor.user_id)
+    candidates = list(db.scalars(repo.q(db, CandidateRow).where(CandidateRow.student_id.in_(ids))))
     if not candidates:
         return {"items": []}
     by_paper = {c.exam_paper_id: c for c in candidates}
@@ -77,7 +78,7 @@ def my_exam_schedule(db: Session, actor: Actor, date_from: str | None) -> dict:
             )
         )
     }
-    tickets = _tickets_by_paper(db, actor.user_id)
+    tickets = _tickets_by_paper(db, ids)
     items = []
     for link in links:
         session = sessions.get(link.exam_session_id)

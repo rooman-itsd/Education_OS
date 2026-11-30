@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Removed
+- Removed `FakeNotification.emails`, `FakeNotification.assert_emailed`, and all imports of the legacy
+  `eos_core.notify` stub (`tenancy` and `notification` no longer call it, unblocking its removal from `eos-core`).
+
 ### Fixed
 - `register_and_login` no longer falls back to `eos_core.notify.sent` for the verification token: since #361 the
   mail goes through `platform/notification`, so the fallback searched a stub that never receives it and failed
