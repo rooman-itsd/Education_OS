@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import tomllib
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -198,3 +199,16 @@ def test_department_admin_does_not_hold_org_wide_read_any(client, org, db):
     assert r_list.status_code == 200, r_list.text
     assert r_list.json()["total"] == 0
     assert client.get(f"/api/v1/documents/{doc.id}", headers=dept_headers).status_code == 404
+
+
+def test_sweep_job_declares_default_cron_and_entry_points():
+    from eos_documents.application import jobs
+
+    spec = jobs.JOBS[jobs.SWEEP_PENDING]
+    assert spec["scope"] == "platform"
+    assert spec["idempotent"] is True
+    assert spec["default_cron"] == "15 * * * *"
+    pyproject = tomllib.loads((MODULE_DIR / "backend" / "pyproject.toml").read_text())
+    entry_points = pyproject["project"]["entry-points"]
+    assert entry_points["eos.scheduler_jobs"] == {"documents": "eos_documents.application.jobs:JOBS"}
+    assert entry_points["eos.event_consumers"] == {"documents": "eos_documents.application.consumers:CONSUMERS"}
