@@ -3,6 +3,15 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+
+## [0.2.0]
+- Per-person erasure and export (DPDP D8/D9, #148, ADR-0009). lms consumes `identity.user.erased` and
+  `student-information.person.erased` (`personal_data.py`, registered in `CONSUMERS`): submission text and file
+  references, quiz answers, grade feedback and change reason are removed, the author's discussion posts and threads
+  become "[erased]", `member_ref.student_name` is cleared and the person's `person_account` rows are deleted; scores,
+  attempts and registrations stay. Ids are widened through `person_account`. Idempotent (`processed_event`), explicit
+  organisation filter. `eos.person_data` entry point gives platform/tenancy the person's rows of every table. No
+  migration, no API change.
 - Learners whose registrations arrive keyed by the student-information person id now see their course spaces,
   materials, submissions, quiz attempts and grades. lms consumes `student-information.person.account-linked` into a new
   `lms_person_account` read model (migration `lms_0002`, `organisation_id` and the forced `tenant_isolation` policy)
