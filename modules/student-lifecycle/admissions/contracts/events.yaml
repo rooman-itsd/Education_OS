@@ -10,6 +10,12 @@
 # (POST /me/applications); admissions.application.accepted then carries that user_id.
 module: admissions
 version: 1
+# Events this module consumes (by name, from other modules' events.yaml). Both start a per-person erasure (DPDP, ADR-0009).
+consumes:
+  - name: identity.user.erased
+    reason: Anonymise the applications linked to the erased account.
+  - name: student-information.person.erased
+    reason: Anonymise the applications linked to the erased person's id or sign-in account.
 events:
   - name: admissions.application.submitted
     description: A new application was submitted (anonymous, public).
