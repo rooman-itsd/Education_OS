@@ -4,7 +4,7 @@ name: timetable-attendance
 kind: feature              # feature | platform | integration
 domain: academics
 tier: common        # core (platform) | common (every institution) | specialized (one field)
-version: 0.1.0
+version: 0.2.0
 status: in-progress       # planned | in-progress | stable | deprecated
 description: "Timetable generation, class scheduling, attendance capture and reports."
 owners: [shivanisinghrooman-09]  # GitHub handles. Keep in sync with CODEOWNERS.
@@ -37,6 +37,8 @@ consumes_events:
   - enrolment-registration.course-registration.withdrawn
   - enrolment-registration.section-allocation.changed
   - student-information.person.account-linked
+  - student-information.person.erased   # per-person erasure (DPDP, ADR-0009)
+  - identity.user.erased                # per-person erasure (DPDP, ADR-0009)
   - scheduler.job.due      # its own timetable-attendance.close-expired-sessions job only (FR-11)
 
 # Config this module needs. Document every key in config/env.example.
