@@ -27,8 +27,8 @@ from eos_core import events
 from eos_identity.application.service import list_users
 from sqlalchemy.orm import Session
 
-from . import messages
-from .jobs import RECOVER_STUCK
+from . import messages, retention
+from .jobs import PRUNE_HISTORY, RECOVER_STUCK
 from .organisations import hooks
 
 log = logging.getLogger("eos.notification")
@@ -118,6 +118,18 @@ def on_status_changed(db: Session, event) -> None:
 
 
 def _send_to_admins(db: Session, event, template: str, extra: dict) -> None:
+    _send_to_users(db, event, admins(db, event.organisation_id), template, extra, "active admin")
+
+
+def _send_to_users(
+    db: Session,
+    event,
+    recipients: list,
+    template: str,
+    extra: dict,
+    role_label: str,
+) -> None:
+    """Resolve organisation name, build per-recipient client tokens, and dispatch via send_message."""
     organisation_name = hooks.name(db, event.organisation_id)
     if not organisation_name:
         # Unwired host (tenancy's entry point missing from this process), or an organisation that no longer
@@ -125,9 +137,8 @@ def _send_to_admins(db: Session, event, template: str, extra: dict) -> None:
         # sees it. Returning marked the event done and lost the email; sending would read "The trial for  has
         # ended".
         raise LookupError(f"no organisation name for {event.organisation_id}: {template} not sent")
-    recipients = admins(db, event.organisation_id)
     if not recipients:
-        log.warning("organisation %s has no active admin: %s not sent", event.organisation_id, template)
+        log.warning("organisation %s has no %s: %s not sent", event.organisation_id, role_label, template)
         return
     payload = event.payload or {}
     variables = {"organisation_name": organisation_name, **extra}
@@ -144,21 +155,49 @@ def _send_to_admins(db: Session, event, template: str, extra: dict) -> None:
         )
 
 
+def approvers(db: Session, payload: dict) -> list:
+    """Active delegated user if delegated_to is set, else active users holding approver_role."""
+    delegated_to = payload.get("delegated_to")
+    if delegated_to:
+        return [u for u in list_users(db) if u.id == str(delegated_to) and u.status == "active"]
+    role = payload.get("approver_role")
+    if not role:
+        return []
+    return [u for u in list_users(db) if role in (u.roles or []) and u.status == "active"]
+
+
+def on_step_overdue(db: Session, event) -> None:
+    if not event.organisation_id:
+        return
+    payload = event.payload or {}
+    recipients = approvers(db, payload)
+    variables = {
+        "chain_code": str(payload.get("chain_code") or ""),
+        "step_name": str(payload.get("step_name") or ""),
+        "entity_type": str(payload.get("entity_type") or ""),
+        "deadline": str(payload.get("deadline") or "")[:10] or "now",
+    }
+    _send_to_users(db, event, recipients, "workflow.step.overdue", variables, "active approver")
+
+
 def on_job_due(db: Session, event) -> None:
     """scheduler.job.due for notification's own job: run the recovery sweep and report the outcome, which closes
     the scheduler's run. The sweep uses sessions of its own per message (it crosses organisations to list them),
     so this session only carries the finished event. A failed sweep is reported, not raised: the next tick runs
     it again, and redelivering the due event would only repeat the same sweep."""
     payload = event.payload or {}
-    if payload.get("job") != RECOVER_STUCK:
+    job = payload.get("job")
+    if job not in (RECOVER_STUCK, PRUNE_HISTORY):
         return  # another module's job
     try:
-        counts = messages.recover_stuck()
+        counts = messages.recover_stuck() if job == RECOVER_STUCK else retention.prune_history()
         outcome = "succeeded"
         detail = ", ".join(f"{k} {v}" for k, v in counts.items())
     except Exception as e:  # noqa: BLE001  reported to the run; exception text may carry addresses
-        log.exception("notification.recover-stuck failed")
+        log.exception("%s failed", job)
         outcome, detail = "failed", type(e).__name__
+    if outcome == "succeeded" and job == PRUNE_HISTORY and counts["errors"]:
+        outcome = "failed"  # some organisations were not purged; the next run retries them
     events.publish(
         db,
         "notification.job.finished",
@@ -170,5 +209,6 @@ def on_job_due(db: Session, event) -> None:
 CONSUMERS = {
     **dict.fromkeys(EVENTS, on_event),
     **dict.fromkeys(STATUS_EVENTS, on_status_changed),
+    "workflow.step.overdue": on_step_overdue,
     "scheduler.job.due": on_job_due,
 }

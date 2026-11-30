@@ -12,10 +12,18 @@ Implemented here:
 - `enrolment-registration.course-registration.confirmed` -> registration_ref, then section_member
 - `enrolment-registration.course-registration.withdrawn` -> registration_ref.withdrawn_on, then section_member
 - `enrolment-registration.section-allocation.changed`    -> registration_ref.moves, then section_member
+- `academic-management.faculty-assignment.created`/`.ended` -> assignment_ref (who teaches an offering or a section;
+  `faculty_id` is stored as `instructor_id`, see below)
+- `student-information.person.account-linked`            -> person_account (which person a sign-in account is; a
+  student's own `/me` reads map their user id to the `student_id` of section_member through it)
+
+Built on an assumption that is not yet confirmed (docs/reviewer-decisions.md section B, D15): `faculty_id` of a
+faculty assignment is the platform/identity user id (academic-management's PRD says so, and lms stores it the same way as
+`instructor_ref.instructor_id`), so it is kept as `instructor_id` and a class is taught by the caller whose user id
+equals it. The mapping is the one line `instructor_id = _id(p, "faculty_id")` in `_assignment_row`; Faizan confirms or
+corrects it.
 
 Not consumed, on purpose (docs/reviewer-decisions.md):
-- `faculty-assignment.*`: storing the assignee as an instructor needs Faizan's confirmation of the identity mapping
-  (`faculty_id` against `instructor_id`).
 - `offering.updated` and `course.*`: their payloads carry only `changed_fields`, not the new values.
 
 Delivery is at-least-once and unordered (platform/event-bus/contracts/events.yaml), so:
@@ -42,7 +50,17 @@ from sqlalchemy.orm import Session
 from ..domain.errors import DomainRuleError
 from ..domain.values import require_date, require_id, require_instant, require_text
 from ..infrastructure import repository as repo
-from ..infrastructure.models import OfferingRef, ProcessedEvent, RegistrationRef, SectionMember, SectionRef, TermRef
+from ..infrastructure.models import (
+    AssignmentRef,
+    OfferingRef,
+    PersonAccount,
+    ProcessedEvent,
+    RegistrationRef,
+    SectionMember,
+    SectionRef,
+    TermRef,
+    as_utc,
+)
 from . import auto_close
 
 log = logging.getLogger("eos.timetable_attendance")
@@ -54,10 +72,13 @@ OFFERING_CREATED = f"{SOURCE}.offering.created"
 OFFERING_STATUS_CHANGED = f"{SOURCE}.offering.status-changed"
 SECTION_CREATED = f"{SOURCE}.section.created"
 SECTION_UPDATED = f"{SOURCE}.section.updated"
+ASSIGNMENT_CREATED = f"{SOURCE}.faculty-assignment.created"
+ASSIGNMENT_ENDED = f"{SOURCE}.faculty-assignment.ended"
 ENROLMENT = "enrolment-registration"
 REGISTRATION_CONFIRMED = f"{ENROLMENT}.course-registration.confirmed"
 REGISTRATION_WITHDRAWN = f"{ENROLMENT}.course-registration.withdrawn"
 SECTION_ALLOCATION_CHANGED = f"{ENROLMENT}.section-allocation.changed"
+ACCOUNT_LINKED = "student-information.person.account-linked"
 
 SUPPORTED_VERSION = 1
 APPLIED, DUPLICATE, IGNORED, STALE = "applied", "duplicate", "ignored", "stale"
@@ -220,6 +241,49 @@ def _section_updated(db: Session, org: str, p: dict, occurred_at: datetime) -> s
     return APPLIED
 
 
+# ---------------------------------------------------------------- faculty-assignment -> assignment_ref
+#
+# Which instructor teaches an offering or one of its sections. Both events carry every fact of the assignment, so an
+# `ended` that arrives before its `created` still creates the row, and the `created` finds it. An ending is final: a
+# `created` never makes an ended assignment active again, and a second `created` or `ended` changes nothing.
+
+
+def _assignment_row(db: Session, org: str, p: dict) -> tuple[AssignmentRef, bool]:
+    assignment = _id(p, "instructor_assignment_id")
+    offering = _id(p, "course_offering_id")
+    section = _id(p, "section_id") if p.get("section_id") is not None else None
+    instructor = _id(p, "faculty_id")  # the assumption of D15: the faculty member is the identity user id
+    row = repo.ref_row(db, AssignmentRef, AssignmentRef.instructor_assignment_id, assignment, org)
+    if row is None:
+        row = AssignmentRef(
+            organisation_id=org,
+            instructor_assignment_id=assignment,
+            course_offering_id=offering,
+            section_id=section,
+            instructor_id=instructor,
+            status="active",
+        )
+        db.add(row)
+        return row, True
+    if (row.course_offering_id, row.section_id, row.instructor_id) != (offering, section, instructor):
+        raise ValueError("an instructor assignment names one offering, section and instructor; the event names another")
+    return row, False
+
+
+def _assignment_created(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+    _, created = _assignment_row(db, org, p)
+    return APPLIED if created else IGNORED
+
+
+def _assignment_ended(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+    _event_date(p, "ended_at")  # must be a date and time with a zone; the moment itself is not kept
+    row, created = _assignment_row(db, org, p)
+    if row.status == "ended":
+        return IGNORED
+    row.status = "ended"
+    return APPLIED
+
+
 # ---------------------------------------------------------------- enrolment-registration -> section_member
 #
 # Who is in which section, and from when to when (FR-7). Each event adds one fact to the registration's
@@ -376,6 +440,28 @@ def _section_allocation_changed(db: Session, org: str, p: dict, occurred_at: dat
     return APPLIED
 
 
+# ---------------------------------------------------------------- student-information -> person_account
+
+
+def _account_linked(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+    """Set the person's sign-in account: the user id when linked, none when the link is cleared. One row per person,
+    replaced only by an event that occurred at or after the one that set it (a republish of the same link applies and
+    changes nothing)."""
+    person = _id(p, "person_id")
+    linked = p.get("linked")
+    if not isinstance(linked, bool):
+        raise ValueError("linked must be true or false")
+    user = _id(p, "identity_user_id") if linked else None
+    row = repo.ref_row(db, PersonAccount, PersonAccount.person_id, person, org)
+    if row is None:
+        row = PersonAccount(organisation_id=org, person_id=person)
+        db.add(row)
+    elif row.linked_as_of is not None and occurred_at < as_utc(row.linked_as_of):
+        return STALE
+    row.identity_user_id, row.linked_as_of = user, occurred_at
+    return APPLIED
+
+
 def on_term_created(db: Session, event) -> str:
     return _receive(db, event, _term_created)
 
@@ -396,6 +482,14 @@ def on_section_updated(db: Session, event) -> str:
     return _receive(db, event, _section_updated)
 
 
+def on_assignment_created(db: Session, event) -> str:
+    return _receive(db, event, _assignment_created)
+
+
+def on_assignment_ended(db: Session, event) -> str:
+    return _receive(db, event, _assignment_ended)
+
+
 def on_registration_confirmed(db: Session, event) -> str:
     return _receive(db, event, _registration_confirmed)
 
@@ -406,6 +500,10 @@ def on_registration_withdrawn(db: Session, event) -> str:
 
 def on_section_allocation_changed(db: Session, event) -> str:
     return _receive(db, event, _section_allocation_changed)
+
+
+def on_account_linked(db: Session, event) -> str:
+    return _receive(db, event, _account_linked)
 
 
 def on_job_due(db: Session, event) -> str:
@@ -423,7 +521,10 @@ CONSUMERS = {
     OFFERING_STATUS_CHANGED: on_offering_status_changed,
     SECTION_CREATED: on_section_created,
     SECTION_UPDATED: on_section_updated,
+    ASSIGNMENT_CREATED: on_assignment_created,
+    ASSIGNMENT_ENDED: on_assignment_ended,
     REGISTRATION_CONFIRMED: on_registration_confirmed,
     REGISTRATION_WITHDRAWN: on_registration_withdrawn,
     SECTION_ALLOCATION_CHANGED: on_section_allocation_changed,
+    ACCOUNT_LINKED: on_account_linked,
 }

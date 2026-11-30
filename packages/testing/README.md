@@ -24,7 +24,7 @@ fresh one. Field names follow the platform contracts, so tests keep passing when
 | Fixture | Stands in for | Checks |
 |---|---|---|
 | `fake_audit` | `platform/audit` recordAction | `assert_recorded(action=..., entity_id=...)`, `assert_not_recorded`, `history(type, id)` |
-| `fake_notification` | `platform/notification` sendMessage and the `eos_core.notify` email stub | `assert_sent(template=..., to=...)`, `assert_not_sent`, `assert_emailed(to, subject_contains=...)` |
+| `fake_notification` | `platform/notification` sendMessage | `assert_sent(template=..., to=...)`, `assert_not_sent` |
 | `fake_events` | the event bus: captures every `eos_core.events.publish` | `assert_published(name, **payload)`, `assert_not_published` |
 | `fake_scheduler` | `platform/scheduler` createSchedule and runScheduleNow | `assert_scheduled(job=...)`, `run_now(id, handler)` |
 
