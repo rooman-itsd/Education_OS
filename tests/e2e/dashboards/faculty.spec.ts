@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { addUser, organisationAdmin, type DashboardUser } from "./organisation";
 import { expectBody, probe, shipped, signIn, standardPlan, waitingFor, widget, type LayoutWidget } from "./widgets";
-import { ASSIGNMENT, COURSE, STUDENTS, VENUE, get, seedTeaching, type TeachingData } from "./faculty-data";
+import { ASSIGNMENT, COURSE, STUDENTS, VENUE, get, seedScheduledClass, seedTeaching, type ScheduledClassData, type TeachingData } from "./faculty-data";
 
 /**
  * Faculty / Instructor dashboard (sprint batch #326; layout platform/identity/config/dashboards/faculty.yaml). The role
@@ -98,6 +99,7 @@ const WIDGETS: LayoutWidget[] = [
   },
 ];
 const SHIPPED = WIDGETS.filter(shipped);
+const TA = "/api/v1/timetable-attendance";
 
 let admin: DashboardUser;
 let user: DashboardUser;
@@ -160,12 +162,15 @@ test.describe("faculty widgets", () => {
 
 test.describe("with teaching data", () => {
   let data: TeachingData;
+  let timetable: ScheduledClassData;
 
   test.beforeAll(async ({ request }) => {
     test.setTimeout(240_000);
     // A term, a course and an offering the faculty member teaches, two registered students, a course space with a
     // published assignment both submitted, and an exam session and paper with two duties (faculty-data.ts).
     data = await seedTeaching(request, admin, user);
+    // timetable-attendance: one class of that offering that started minutes ago, taught by the faculty member.
+    timetable = await seedScheduledClass(request, admin, data);
   });
 
   test("course roster lists the course they teach and, opened, its enrolled students", async ({ page }) => {
@@ -276,6 +281,111 @@ test.describe("with teaching data", () => {
     expect(row, JSON.stringify(report.items)).toBeTruthy();
     expect([row!.offerings_count, row!.contact_hours, row!.over_load]).toEqual([1, 4, false]);
     expect(report.items.some((i) => i.faculty_id === data.other.id)).toBe(false); // teaches nothing: no load
+  });
+
+  test("teaching today lists the class they teach, not yet taken, and attendance to mark lists it as not opened", async ({ page }) => {
+    await signIn(page, user);
+    const today = widget(page, "Teaching today");
+    await expect(today).toContainText(`${COURSE.code} ${COURSE.title}`, { timeout: 20_000 });
+    await expect(today).toContainText(VENUE);
+    await expect(today).toContainText("Section A");
+    await expect(today.getByText("Not taken", { exact: true })).toBeVisible();
+    await expect(today.getByText("No classes to teach today")).toHaveCount(0);
+    const toMark = widget(page, "Attendance to mark");
+    await expect(toMark).toContainText(`${COURSE.code} ${COURSE.title}`, { timeout: 20_000 });
+    await expect(toMark.getByText("Not opened", { exact: true })).toBeVisible();
+    await expect(toMark.getByText("No attendance waiting to be marked")).toHaveCount(0);
+  });
+
+  test("another faculty member and a student see none of the class", async ({ page, request }) => {
+    await signIn(page, data.other);
+    await expect(widget(page, "Teaching today").getByText("No classes to teach today", { exact: true })).toBeVisible();
+    await expect(widget(page, "Attendance to mark").getByText("No attendance waiting to be marked", { exact: true })).toBeVisible();
+    const theirs = await get<{ items: unknown[] }>(request, data.other, `${TA}/me/teaching-schedule`);
+    expect(theirs.items).toEqual([]);
+    expect(await get(request, data.other, `${TA}/me/attendance-to-mark`)).toEqual({ items: [], total: 0 });
+    const mine = await get<{ items: { id: string }[] }>(request, user, `${TA}/me/teaching-schedule`);
+    expect(mine.items.map((c) => c.id)).toEqual([timetable.scheduledClass.id]);
+    // A student is refused the faculty endpoints; nobody without a token reads them.
+    const student = { Authorization: `Bearer ${data.students[0]!.token}` };
+    for (const path of [`${TA}/me/teaching-schedule`, `${TA}/me/attendance-to-mark`]) {
+      expect((await request.get(path, { headers: student })).status(), path).toBe(403);
+      expect((await request.get(path)).status(), path).toBe(401);
+    }
+  });
+
+  test("only the instructor opens, marks and closes attendance for the class; closing takes it off the dashboard", async ({ page, request }) => {
+    const url = `${TA}/scheduled-classes/${timetable.scheduledClass.id}/attendance-session`;
+    const as = (who: { token: string }) => ({ Authorization: `Bearer ${who.token}` });
+    const { other } = data;
+    const [first, second] = data.students as [DashboardUser, DashboardUser];
+    for (const who of [other, first]) expect((await request.post(url, { headers: as(who) })).status(), who.email).toBe(403);
+    expect((await request.post(url)).status()).toBe(401);
+
+    const opened = await request.post(url, { headers: as(user) });
+    expect(opened.status(), await opened.text()).toBe(201);
+    const session = (await opened.json()) as { id: string; status: string; counts: { unmarked: number } };
+    expect([session.status, session.counts.unmarked]).toEqual(["open", 2]); // both registered students, unmarked
+    const again = await request.post(url, { headers: as(user) });
+    expect([again.status(), ((await again.json()) as { id: string }).id]).toEqual([200, session.id]); // a repeat returns it
+
+    // Marking: only the instructor; only students of the class; the status is one the contract names.
+    const records = `${TA}/attendance-sessions/${session.id}/records`;
+    const mark = (who: { token: string }, list: unknown[]) => request.put(records, { headers: as(who), data: { records: list } });
+    const entry = (student: { id: string }, status: string) => ({ student_id: student.id, status });
+    expect((await mark(other, [entry(first, "present")])).status()).toBe(403);
+    expect((await mark(first, [entry(first, "present")])).status()).toBe(403);
+    expect((await mark(user, [{ student_id: randomUUID(), status: "present" }])).status()).toBe(422); // not in the class
+    expect((await mark(user, [entry(first, "asleep")])).status()).toBe(400);
+    const marked = await mark(user, [entry(first, "present"), entry(second, "late")]);
+    expect(marked.status(), await marked.text()).toBe(200);
+    const after = (await marked.json()) as { items: { student_id: string; status: string }[] };
+    expect(after.items.map((r) => [r.student_id, r.status]).sort()).toEqual([[first.id, "present"], [second.id, "late"]].sort());
+    expect((await mark(user, [entry(second, "present")])).status()).toBe(200); // overwritten while open, not duplicated
+
+    // Everyone is marked, so the widget says the class is ready to close; teaching today says attendance is open.
+    await signIn(page, user);
+    await expect(widget(page, "Attendance to mark").getByText("Ready to close", { exact: true })).toBeVisible();
+    await expect(widget(page, "Teaching today").getByText("Attendance open", { exact: true })).toBeVisible();
+
+    // Closing is the instructor's; a repeat is a conflict, and a closed session takes no more marks.
+    expect((await request.post(`${TA}/attendance-sessions/${session.id}/close`, { headers: as(other) })).status()).toBe(403);
+    const closed = await request.post(`${TA}/attendance-sessions/${session.id}/close`, { headers: as(user) });
+    expect(closed.status(), await closed.text()).toBe(200);
+    expect(((await closed.json()) as { status: string }).status).toBe("closed");
+    expect((await request.post(`${TA}/attendance-sessions/${session.id}/close`, { headers: as(user) })).status()).toBe(409);
+    expect((await mark(user, [entry(first, "absent")])).status()).toBe(409);
+    expect((await request.post(url, { headers: as(user) })).status()).toBe(409); // no new session for a closed one
+
+    // The class has left the queue; teaching today shows it taken; the students' own history shows it.
+    expect(await get(request, user, `${TA}/me/attendance-to-mark`)).toEqual({ items: [], total: 0 });
+    await page.reload();
+    await expect(widget(page, "Attendance to mark").getByText("No attendance waiting to be marked", { exact: true })).toBeVisible();
+    await expect(widget(page, "Teaching today").getByText("Attendance taken", { exact: true })).toBeVisible();
+    const history = (who: { token: string }) =>
+      get<{ items: { scheduled_class_id: string; status: string }[] }>(request, who, `${TA}/me/attendance-history`);
+    expect((await history(first)).items.map((i) => [i.scheduled_class_id, i.status])).toEqual([[timetable.scheduledClass.id, "present"]]);
+    expect((await history(second)).items.map((i) => i.status)).toEqual(["present"]); // the later mark replaced "late"
+  });
+
+  // Not asserted: whether an ad-hoc class that overlaps another class of the same instructor or section is refused. The PRD checks
+  // conflicts between timetable slots only (FR-4), and the API accepts the overlap (docs/reviewer-decisions.md, timetable-attendance).
+  test("only a timetable administrator creates classes", async ({ request }) => {
+    // A faculty member and a student are refused, with or without a token.
+    for (const who of [user, data.students[0]!]) {
+      const refused = await request.post(`${TA}/scheduled-classes`, {
+        headers: { Authorization: `Bearer ${who.token}` },
+        data: {
+          course_offering_id: data.offering.id,
+          section_id: data.offering.sections[0]!.id,
+          instructor_assignment_id: data.facultyAssignment.id,
+          starts_at: timetable.scheduledClass.starts_at,
+          ends_at: timetable.scheduledClass.ends_at,
+        },
+      });
+      expect(refused.status(), who.email).toBe(403);
+    }
+    expect((await request.post(`${TA}/scheduled-classes`, { data: {} })).status()).toBe(401);
   });
 
   // Last: it changes what the queue holds, and the tests above read the two waiting submissions.

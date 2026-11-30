@@ -35,6 +35,20 @@ for each organisation through platform/scheduler (until then nothing closes a se
 - Opening a session snapshots the students of `section_member`, which the enrolment-registration consumers fill (see
   Event consumers below).
 
+## Widgets
+`frontend/src/widgets/index.ts` exports the five widgets the role layouts name. Each one fetches through
+`frontend/src/api/client.ts`:
+
+| Widget | Layouts | Endpoint | Empty state |
+|---|---|---|---|
+| `timetable-attendance.today` | student and the layouts extending it | `GET /me/schedule?date=<viewer's date>` | No classes today |
+| `timetable-attendance.attendance-summary` | student and the layouts extending it | `GET /me/attendance-summary` | No attendance recorded yet (also with no active term) |
+| `timetable-attendance.today-classes` | faculty and the layouts extending it | `GET /me/teaching-schedule?date=<viewer's date>` | No classes to teach today |
+| `timetable-attendance.attendance-to-mark` | faculty and the layouts extending it | `GET /me/attendance-to-mark` | No attendance waiting to be marked |
+| `timetable-attendance.department-attendance` | department-admin | `GET /reports/department-attendance` | No department attendance yet (also with no active term) |
+
+Frontend tests: `cd modules/academics/timetable-attendance/frontend && pnpm test`.
+
 ## Event consumers
 `application/consumers.py` is registered under the `eos.event_consumers` entry point (`backend/pyproject.toml`) and
 lists its events in `module.yaml` (`consumes_events`). The event relay (`platform/event-bus`) finds the consumers of the
@@ -50,6 +64,7 @@ modules the host has enabled, so they run only when this module is enabled in `a
 | `enrolment-registration.course-registration.confirmed` | `registration_ref`; `section_member` in the section from the date of `confirmed_at` |
 | `enrolment-registration.course-registration.withdrawn` | `registration_ref.withdrawn_on`; memberships end on the date of `withdrawn_at` |
 | `enrolment-registration.section-allocation.changed` | `registration_ref.moves`; the old section ends the day before `effective_on`, the new one starts on it |
+| `academic-management.faculty-assignment.created` / `.ended` | `assignment_ref`: who teaches an offering or section; `faculty_id` is stored as `instructor_id` (identity mapping D15, not yet confirmed); an ending is final |
 | `student-information.person.account-linked` | `person_account`: which person a sign-in account is (null once unlinked) |
 
 Delivery is at-least-once and unordered: each handler is idempotent on the envelope id (`processed_event`), tolerates an
@@ -58,8 +73,7 @@ own organisation. A registration's memberships are rebuilt from all the facts it
 order gives the same rows. `person_id` is stored as `student_id`. A student signs in with their identity user id, so
 `/me/schedule`, `/me/attendance-summary` and `/me/attendance-history` map the caller's user id to their person id
 through `person_account`, and use the user id itself while no link is known (data allocated by user id, as in tests and
-dev data, keeps working). Not consumed, pending decisions (see the decisions
-page): `faculty-assignment.*` (identity mapping), `offering.updated` and `course.*` (no new values in the payload).
+dev data, keeps working). Not consumed (see the decisions page): `offering.updated` and `course.*` (no new values in the payload).
 
 ## Tests
 Backend, from `modules/academics/timetable-attendance/backend` (a throwaway SQLite database, never a real one):

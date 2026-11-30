@@ -7,8 +7,8 @@ strings.
 
 The `*_ref` tables and `section_member` are local read models of other modules' facts (PRD section 8). They are
 refreshed only from consumed events (application/consumers.py): academic-management's term, offering and section events
-and enrolment-registration's registration events. `assignment_ref` has no consumer yet (the faculty-assignment identity
-mapping is unconfirmed). Nothing in this module writes them otherwise."""
+and enrolment-registration's registration events. `assignment_ref` is filled by the faculty-assignment events, with `faculty_id` kept as `instructor_id` (the identity
+mapping of D15 is not yet confirmed). Nothing in this module writes them otherwise."""
 
 from __future__ import annotations
 

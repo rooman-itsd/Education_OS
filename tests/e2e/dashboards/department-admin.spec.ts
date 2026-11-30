@@ -12,8 +12,7 @@ import { created, expectBody, probe, shipped, signIn, waitingFor, widget, type L
  *   its empty state, or says its data is not available while the backend is missing;
  * - widgets of modules not enabled or not built yet are skipped, naming the module and the sprint batch.
  *
- * One of the five widgets is somebody else's build, #325: timetable-attendance.department-attendance (it does not exist yet).
- * examinations.results-summary is built and checked like any shipped widget. academic-management.faculty-load shipped in #466 and is
+ * timetable-attendance.department-attendance, examinations.results-summary and academic-management.faculty-load (#466) are built and
  * checked like any shipped widget; workflow.approvals-pending and reporting.department-reports exist but their
  * platform services stay disabled until the remediation PRs of #317 merge. Until then this spec asserts the layout and
  * the sign-in, and each skip names what is missing — which is the point: it fails the day one of them ships
@@ -49,7 +48,18 @@ const WIDGETS: LayoutWidget[] = [
     unavailable: "No active term",
     forbidden: "You do not have access to faculty load.",
   },
-  { id: "timetable-attendance.department-attendance", module: "academics/timetable-attendance", batch: "#325" },
+  {
+    id: "timetable-attendance.department-attendance",
+    module: "academics/timetable-attendance",
+    batch: "#325",
+    title: "Department attendance",
+    probe: "/timetable-attendance/reports/department-attendance",
+    empty: "No department attendance yet",
+    // No active term: timetable-attendance answers 404 active_term_not_found, which the widget shows as its empty state.
+    emptyCode: "active_term_not_found",
+    unavailable: "Timetable and attendance are not available yet.",
+    forbidden: "Your department is not known yet, so its attendance cannot be shown.",
+  },
   {
     // Texts of ResultsSummary.tsx and errorMessage in examinations/frontend/src/widgets/useWidgetData.tsx. The department head holds
     // report:read-department only, and until the caller's department is known (PRD Q13) the API answers 200 with no items.

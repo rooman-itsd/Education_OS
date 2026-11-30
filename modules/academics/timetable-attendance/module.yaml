@@ -31,6 +31,8 @@ consumes_events:
   - academic-management.offering.status-changed
   - academic-management.section.created
   - academic-management.section.updated
+  - academic-management.faculty-assignment.created
+  - academic-management.faculty-assignment.ended
   - enrolment-registration.course-registration.confirmed
   - enrolment-registration.course-registration.withdrawn
   - enrolment-registration.section-allocation.changed
