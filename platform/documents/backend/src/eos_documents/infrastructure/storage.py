@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import io
+import json
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -209,6 +211,16 @@ class MemoryStorage:
         max_size_bytes: int,
         expires_seconds: int = 900,
     ) -> tuple[str, dict[str, str]]:
+        policy_doc = {
+            "expiration": (datetime.now(UTC) + timedelta(seconds=expires_seconds)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "conditions": [
+                {"bucket": bucket},
+                ["eq", "$key", key],
+                ["eq", "$Content-Type", mime_type],
+                ["content-length-range", min_size_bytes, max_size_bytes],
+            ],
+        }
+        policy_b64 = base64.b64encode(json.dumps(policy_doc).encode("utf-8")).decode("ascii")
         url = (
             f"https://storage.local.test/{bucket}/{key}?upload=1"
             f"&mime_type={mime_type}&max_bytes={max_size_bytes}&expires={expires_seconds}"
@@ -216,8 +228,7 @@ class MemoryStorage:
         fields = {
             "key": key,
             "Content-Type": mime_type,
-            "min_size_bytes": str(min_size_bytes),
-            "max_size_bytes": str(max_size_bytes),
+            "policy": policy_b64,
         }
         return url, fields
 

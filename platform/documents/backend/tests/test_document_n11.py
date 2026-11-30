@@ -16,7 +16,7 @@ from eos_core.events import OutboxEvent
 from eos_core.tenant import organisation_scope
 from eos_documents.application import consumers, service
 from eos_documents.domain.models import STATUS_DELETED, STATUS_PENDING_UPLOAD
-from eos_documents.infrastructure.config import DocumentsSettings
+from eos_documents.infrastructure.config import DocumentsSettings, load_settings
 from eos_documents.infrastructure.storage import MemoryStorage, MinioStorage
 from eos_identity.application.service import create_user
 from sqlalchemy import select
@@ -68,8 +68,18 @@ def test_upload_intent_signs_content_type_and_length_range_into_minio_post_polic
     body = r.json()
     assert body["method"] == "POST"
     assert body["upload_fields"]["Content-Type"] == "application/pdf"
-    assert body["upload_fields"]["min_size_bytes"] == "100"
-    assert body["upload_fields"]["max_size_bytes"] == "100"
+    assert "min_size_bytes" not in body["upload_fields"]
+    assert "max_size_bytes" not in body["upload_fields"]
+    api_policy = json.loads(base64.b64decode(body["upload_fields"]["policy"]).decode("utf-8"))
+    assert ["eq", "$Content-Type", "application/pdf"] in api_policy["conditions"]
+    assert ["content-length-range", 100, 100] in api_policy["conditions"]
+
+
+def test_pending_upload_ttl_never_falls_below_url_expiry(monkeypatch):
+    monkeypatch.setenv("DOCUMENTS_URL_EXPIRES_SECONDS", "1800")
+    monkeypatch.setenv("DOCUMENTS_PENDING_UPLOAD_TTL_SECONDS", "300")
+    cfg = load_settings()
+    assert cfg.pending_upload_ttl_seconds == 1800
 
 
 def test_sweep_pending_uploads_cleans_stale_objects_and_blanks_metadata(db, org, monkeypatch):

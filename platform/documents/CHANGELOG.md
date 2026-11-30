@@ -3,12 +3,13 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+Contract 1.0.0 (breaking): `/upload-intent` and `/{id}/versions` now return `method: "POST"` with `upload_fields` (signed POST policy) instead of a presigned `PUT` URL; uploading callers must submit multipart `POST` form data rather than HTTP `PUT`.
 Contract 0.2.0 (additive): versions, `include_superseded`, 409 on a replayed intent after confirm.
 
 ### Security
 - Hardened upload constraints, pending upload cleanup, deletion privacy, and permissions (security review, November 2026, N11):
-  - `/upload-intent` and `/{id}/versions` now issue signed POST policy credentials (`method: "POST"`, `upload_fields`) binding `key`, `Content-Type`, and `content-length-range` into MinIO's signature rather than an unconstrained presigned PUT URL.
-  - Added hourly `documents.sweep-pending-uploads` scheduler job (`scheduler.job.due` consumer, `DOCUMENTS_PENDING_UPLOAD_TTL_SECONDS`, default 3600s) to remove abandoned `pending_upload` objects from storage and mark rows deleted.
+  - **Breaking:** `/upload-intent` and `/{id}/versions` now issue signed POST policy credentials (`method: "POST"`, `upload_fields`) binding `key`, `Content-Type`, and `content-length-range` into MinIO's signature rather than an unconstrained presigned PUT URL.
+  - Added hourly `documents.sweep-pending-uploads` scheduler job (`scheduler.job.due` consumer, `DOCUMENTS_PENDING_UPLOAD_TTL_SECONDS`, default 3600s, clamped `>= DOCUMENTS_URL_EXPIRES_SECONDS`) to remove abandoned `pending_upload` objects from storage and mark rows deleted. The sweep does not publish `documents.document.deleted`, so the audit trail records no unconfirmed expiries.
   - `delete_document` and the pending-upload sweep now blank `filename`, `title`, and `tags` (and publish an empty `filename` on `documents.document.deleted`) so `?status=deleted` retains no sensitive document names.
   - Removed `documents:document:read-any` from `department-admin` in `contracts/permissions.yaml` so org-wide document reading stays restricted to `org-admin`.
 - Delete stored files on organisation purge: subscribe to `tenancy.organisation.purged`, remove all objects under
