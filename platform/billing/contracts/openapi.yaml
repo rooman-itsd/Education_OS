@@ -49,10 +49,12 @@ paths:
         is the hex HMAC-SHA256 of the raw body with BILLING_PAYMENT_WEBHOOK_SECRET. A succeeded payment with
         source_module billing (its source_reference is the upgrade's reference) and the pending plan's total amount
         activates the upgrade; a failed one, or another module's, is acknowledged and changes nothing.
+        source_module and status are required (payment-sbiepay always sends them); there is no legacy payload.
       security: []
       parameters: [{ name: X-Payment-Signature, in: header, required: true, schema: { type: string } }]
       responses:
         "204": { description: Processed (also for a notification already processed) }
+        "400": { description: "Not JSON, or source_module, status or (for billing) source_reference missing" }
         "401": { description: Missing or wrong signature }
         "404": { description: "No payment adapter configured (BILLING_PAYMENT_ADAPTER=none), or an unknown reference" }
         "409": { description: "`code: amount_mismatch`: the amount is not the pending plan's total" }

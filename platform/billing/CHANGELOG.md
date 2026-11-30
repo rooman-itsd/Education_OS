@@ -3,6 +3,9 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Review of #687: the webhook compares the signature as bytes, so a non-ASCII `X-Payment-Signature` gets 401 instead of
+  a 500, and it requires `source_module` and `status` (and `source_reference` for billing), with no legacy `reference`
+  payload and no default status; a notification without them gets 400.
 - Security review N8 (#675): with no payment adapter, a paid plan is no longer self-service outside dev mode.
   `POST /subscription/upgrade` answers `409 payment_not_configured` instead of activating it with a numbered "paid"
   GST invoice for money never received; a super admin activates it once paid offline (`PUT

@@ -209,6 +209,10 @@ def test_an_unsigned_or_badly_signed_notification_activates_nothing(client, adap
     assert _post(client, body, secret=None).status_code == 401
     assert _post(client, body, secret="another-secret").status_code == 401
     assert _post(client, body, signature="0" * 64).status_code == 401
+    # a non-ASCII header used to make compare_digest raise TypeError: a 500 instead of a 401 (review of #687)
+    raw = json.dumps(body, separators=(",", ":"), sort_keys=True).encode()
+    forged = {"Content-Type": "application/json", "X-Payment-Signature": "\u00e9".encode("latin-1")}
+    assert client.post(WEBHOOK, content=raw, headers=forged).status_code == 401
     sub = _subscription(org)
     assert (sub.plan_id, sub.pending_plan_id) == ("trial", plan) and _invoices(org) == []
 
@@ -252,3 +256,22 @@ def test_a_signed_succeeded_payment_activates_the_upgrade_once(client, adapter):
     assert invoice["status"] == "paid" and invoice["total_amount"] == f"{price:.2f}"
     assert _post(client, body).status_code == 204  # the adapter's retry: done already, nothing twice
     assert len(_invoices(org)) == 1
+
+
+def test_a_notification_without_source_module_or_status_is_refused(client, adapter):
+    """payment-sbiepay always sends source_module, source_reference and status. The old fallbacks (status defaulting
+    to succeeded, a bare `reference` accepted when source_module was missing) are gone (review of #687)."""
+    org, (plan, price) = _org(), _paid_plan()
+    reference = _pending(client, org, plan)
+    full = _notification(org, reference, f"{price:.2f}")
+    for missing in ("source_module", "status"):
+        body = {k: v for k, v in full.items() if k != missing}
+        assert _post(client, body).status_code == 400, missing
+    legacy = {k: v for k, v in full.items() if k not in ("source_module", "source_reference")} | {
+        "reference": reference
+    }
+    assert _post(client, legacy).status_code == 400
+    no_ref = {k: v for k, v in full.items() if k != "source_reference"}
+    assert _post(client, no_ref).status_code == 400
+    sub = _subscription(org)
+    assert (sub.plan_id, sub.pending_plan_id) == ("trial", plan) and _invoices(org) == []

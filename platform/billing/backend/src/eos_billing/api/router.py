@@ -160,7 +160,10 @@ async def payment_webhook(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(503, "BILLING_PAYMENT_WEBHOOK_SECRET is not set: payment notifications cannot be verified")
     raw = await request.body()
     expected = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, request.headers.get(SIGNATURE_HEADER, "")):
+    # Bytes, not str: compare_digest raises TypeError on a non-ASCII str, which turned a forged header into a 500.
+    # The server decodes header bytes as latin-1, so encoding back with latin-1 gives the bytes that were sent.
+    sent = request.headers.get(SIGNATURE_HEADER, "").encode("latin-1", "replace")
+    if not hmac.compare_digest(expected.encode(), sent):
         raise HTTPException(401, "invalid payment notification signature")
     try:
         body = json.loads(raw)
@@ -168,12 +171,16 @@ async def payment_webhook(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(400, "the notification is not JSON") from e
     if not isinstance(body, dict):
         raise HTTPException(400, "the notification is not a JSON object")
-    source = body.get("source_module")
-    if source not in (None, "billing") or body.get("status", "succeeded") != "succeeded":
+    # payment-sbiepay always sends source_module, source_reference and status: anything else is not its notification.
+    source, status, reference = body.get("source_module"), body.get("status"), body.get("source_reference")
+    if not isinstance(source, str) or not isinstance(status, str) or not source or not status:
+        raise HTTPException(400, "source_module and status are required")
+    if source != "billing" or status != "succeeded":
         return Response(status_code=204)  # another module's payment, or not a success: nothing to activate
-    reference = body.get("source_reference") if source == "billing" else body.get("reference")
+    if not isinstance(reference, str) or not reference:
+        raise HTTPException(400, "source_reference is required")
     try:
-        await run_in_threadpool(_confirm, db, str(reference or ""), body.get("amount"), body.get("organisation_id"))
+        await run_in_threadpool(_confirm, db, reference, body.get("amount"), body.get("organisation_id"))
     except BillingError as e:
         if e.code:
             return _refusal(e)
