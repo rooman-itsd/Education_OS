@@ -3,6 +3,13 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- The faculty-assignment consumers (`academic-management.faculty-assignment.created` and `.ended`, issue #326): `assignment_ref` is
+  now filled by events, so a class can name its instructor assignment on a real stack (until now only tests wrote it, and
+  `POST /scheduled-classes` answered 422 `unknown_instructor_assignment`). `faculty_id` is stored as `instructor_id`: the identity
+  mapping of D15 is not yet confirmed (docs/reviewer-decisions.md). Idempotent on the envelope id, an ending is final even when
+  it arrives first, and an event naming another offering, section or instructor than the stored row is refused.
+  Tests: `test_consumers_assignment.py`; the Faculty dashboard journey (`tests/e2e/dashboards/faculty.spec.ts`) now creates a
+  class, opens, marks and closes its attendance, and checks `today-classes` and `attendance-to-mark` with isolation.
 - A student's own reads find them by person id (issue: students' "my" widgets empty in real use). `section_member`
   holds enrolment-registration's `person_id`, but `/me/schedule`, `/me/attendance-summary` and `/me/attendance-history`
   looked the caller up by identity user id. The module now consumes `student-information.person.account-linked` into
