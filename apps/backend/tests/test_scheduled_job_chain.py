@@ -140,7 +140,9 @@ def test_timetable_attendance_defaults_run_end_to_end_with_the_installed_modules
     ticker = Ticker(jobs, SchedulerConfig(), clock=lambda: now)
     assert ticker.seed_organisation_defaults([org]) == 2 and ticker.seed_organisation_defaults([org]) == 0
 
-    seen: set[str] = set()  # the ticker's clock is frozen, so runs share a timestamp: tell rounds apart by run id, not by order
+    seen: set[str] = (
+        set()
+    )  # the ticker's clock is frozen, so runs share a timestamp: tell rounds apart by run id, not by order
 
     def fire_and_collect() -> dict[str, Run]:
         with platform_scope(), SessionLocal() as db:
