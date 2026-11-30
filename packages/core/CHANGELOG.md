@@ -13,6 +13,9 @@ All notable changes to `eos-core`. Follows Keep a Changelog, semver per package.
   before the host's clock was stepped, was refused as "not yet valid (iat)" on first use.
 
 ### Added
+- `eos_core.workflow.is_module_entity_type()` and the rule behind it (security review N6): `submit()` accepts only
+  a module's namespaced `<module>.<type>` entity type (else `invalid_request`), and platform/workflow's
+  `POST /requests` refuses those types, so only the module itself creates a request its outcome consumer acts on.
 - `Settings.check_secrets()` (security review N21, October S7 follow-up): with `EOS_DEV_MODE` false it raises
   `InsecureSettingsError` when `EOS_JWT_SECRET` is unset or the built-in development key (`DEV_JWT_SECRET`), or
   shorter than 32 bytes. apps/backend calls it first thing in `create_app`, so such an API never starts.
