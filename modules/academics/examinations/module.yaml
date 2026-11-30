@@ -32,6 +32,8 @@ consumes_events:
   - enrolment-registration.course-registration.confirmed
   - enrolment-registration.course-registration.withdrawn
   - student-information.person.account-linked
+  - student-information.person.created
+  - student-information.person.status-changed
 
 # Config this module needs. Document every key in config/env.example.
 config: config/env.example

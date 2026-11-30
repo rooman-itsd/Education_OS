@@ -1677,8 +1677,21 @@ components:
           type: array
           description: Eligibility inputs not yet available for this candidate (FR-7)
           items: { type: string, enum: [registration, student_status, attendance, dues] }
+        pending_reasons:
+          type: array
+          description: Why each pending input is unavailable (threshold not configured, no reading, status not received or needing review), so a reviewer knows what to configure or decide
+          items: { $ref: "#/components/schemas/PendingReason" }
         overridden_by: { type: [string, "null"], format: uuid }
         determined_at: { type: [string, "null"], format: date-time }
+    PendingReason:
+      type: object
+      required: [input, code, detail]
+      properties:
+        input: { type: string, enum: [registration, student_status, attendance, dues] }
+        code:
+          type: string
+          enum: [threshold_not_configured, no_attendance_reading, dues_source_not_connected, status_not_received, status_needs_review]
+        detail: { type: string }
     EligibilityRunResult:
       type: object
       required: [exam_cycle_id, candidates, eligible, ineligible, pending]

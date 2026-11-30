@@ -7,9 +7,11 @@ Decisions (issue #325):
   from enrolment-registration's events. `regular`, `supplementary` and `backlog` registrations make candidates in the
   cycles the rule in domain/eligibility.py names. A withdrawn registration makes no candidate and turns an existing one
   ineligible (`not_registered`); a confirmed one is a registration that counts (not an eligibility: the other inputs decide).
-- D7, the minimum attendance is the exam cycle's `min_attendance_percent`.
-- Inputs without a source stay unavailable and leave the candidate `pending`: student status has no source (Q2 is open
-  with Praveen), attendance has none wired (timetable-attendance's `POST /reports/attendance-eligibility` is not called from
+- D7, the minimum attendance is the exam cycle's `min_attendance_percent`; a cycle with none leaves attendance unavailable
+  (pending configuration), it does not pass or fail anyone.
+- Student status comes from the `person_status` read model (student-information's person events), mapped explicitly in
+  domain/eligibility.py: `active` passes, `suspended` and `withdrawn` fail, anything else or nothing received is a manual review.
+- Inputs without a source stay unavailable and leave the candidate `pending`: attendance has none wired (timetable-attendance's `POST /reports/attendance-eligibility` is not called from
   here yet) and dues have none (fees-accounts' response shape is not confirmed by examinations). So a run leaves candidates
   pending, with `pending_inputs` saying which inputs are missing, until the sources are connected or a controller overrides.
 - A manual override is kept by later runs. A candidate that has marks is not changed by a run, and cannot be made
@@ -31,6 +33,7 @@ from ..infrastructure.models import (
     ExamCycleRow,
     ExamPaperRow,
     MarkEntryRow,
+    PersonStatus,
     RegistrationRef,
     iso,
 )
@@ -61,21 +64,35 @@ def _require_open(cycle: ExamCycleRow) -> None:
         )
 
 
-def _outcomes(cycle: ExamCycleRow, *, registered: bool) -> dict[str, str]:
-    """The result of each eligibility input for a candidate of this cycle: registration from the read model, the rest from
-    what has a source (none yet, see the module docstring)."""
+def _statuses(db: Session, person_ids) -> dict[str, str]:
+    """The status student-information last sent for each of these people (a person with none received is absent)."""
+    ids = list(set(person_ids))
+    if not ids:
+        return {}
+    return {r.person_id: r.status for r in db.scalars(repo.q(db, PersonStatus).where(PersonStatus.person_id.in_(ids)))}
+
+
+def _outcomes(cycle: ExamCycleRow, *, registered: bool, status: str | None = None) -> dict[str, str]:
+    """The result of each eligibility input for a candidate of this cycle: registration and student status from the read
+    models, attendance from the cycle's minimum (no reading is wired), dues when the cycle checks them (no source is wired)."""
     return {
         el.REGISTRATION: el.PASSED if registered else el.FAILED,
-        el.STUDENT_STATUS: el.UNAVAILABLE,
+        el.STUDENT_STATUS: el.student_status_input(status),
         el.ATTENDANCE: el.attendance_input(None, cycle.min_attendance_percent),
         el.DUES: el.UNAVAILABLE if cycle.check_dues else el.NOT_REQUIRED,
     }
 
 
-def candidate_body(row: CandidateRow, cycle: ExamCycleRow | None) -> dict:
-    """components.schemas.Candidate. `pending_inputs` is worked out from the cycle: what no source answers yet."""
+def candidate_body(row: CandidateRow, cycle: ExamCycleRow | None, status: str | None = None) -> dict:
+    """components.schemas.Candidate. `pending_inputs` is worked out from the cycle and the student's status (`status`, from
+    `_statuses`): what no source answers yet, and `pending_reasons` says why for each."""
     overridden = row.overridden_by is not None
-    pending = [] if overridden or cycle is None else list(el.decide(_outcomes(cycle, registered=True)).pending_inputs)
+    pending = (
+        ()
+        if overridden or cycle is None
+        else el.decide(_outcomes(cycle, registered=True, status=status)).pending_inputs
+    )
+    reasons = el.pending_reasons(pending, None if cycle is None else cycle.min_attendance_percent, status)
     return {
         "id": row.id,
         "organisation_id": row.organisation_id,
@@ -85,7 +102,8 @@ def candidate_body(row: CandidateRow, cycle: ExamCycleRow | None) -> dict:
         "student_id": row.student_id,
         "eligibility_status": row.eligibility_status,
         "eligibility_reasons": list(row.eligibility_reasons),
-        "pending_inputs": pending,
+        "pending_inputs": list(pending),
+        "pending_reasons": reasons,
         "overridden_by": row.overridden_by,
         "determined_at": iso(row.determined_at),
     }
@@ -165,6 +183,7 @@ def determine_eligibility(db: Session, actor: Actor, exam_cycle_id: str, body: o
         )
     }
     marked = _with_marks(db, [c.id for c in existing.values()])
+    statuses = _statuses(db, [person for regs in registrations.values() for person in regs])
     now = base.clock()
     changed: dict[str, list[dict]] = defaultdict(list)
     for paper in sorted(papers, key=lambda p: p.id):
@@ -175,7 +194,7 @@ def determine_eligibility(db: Session, actor: Actor, exam_cycle_id: str, body: o
                 continue  # withdrawn before ever being a candidate
             if row is not None and (row.overridden_by is not None or row.id in marked):
                 continue  # an override stands; marks are never taken from or given to someone by a run
-            decision = el.decide(_outcomes(cycle, registered=active))
+            decision = el.decide(_outcomes(cycle, registered=active, status=statuses.get(person)))
             reasons = list(decision.reasons)
             if row is None:
                 row = CandidateRow(
@@ -253,11 +272,14 @@ def list_candidates(
     code = base._optional_choice(reason_code, "reason_code", REASON_CODES)
     order = [CandidateRow.exam_paper_id, CandidateRow.student_id, CandidateRow.id]
     cycles: dict[str, ExamCycleRow | None] = {}
+    statuses: dict[str, str] = {}
 
     def body(row: CandidateRow) -> dict:
         if row.exam_cycle_id not in cycles:
             cycles[row.exam_cycle_id] = repo.get(db, ExamCycleRow, row.exam_cycle_id)
-        return candidate_body(row, cycles[row.exam_cycle_id])
+        if row.student_id not in statuses:
+            statuses.update(_statuses(db, [row.student_id]))
+        return candidate_body(row, cycles[row.exam_cycle_id], statuses.get(row.student_id))
 
     if code is None:
         rows, total = repo.page(db, query, order, limit, offset)
@@ -302,4 +324,4 @@ def override_candidate_eligibility(db: Session, actor: Actor, candidate_id: str,
     )
     _publish_determined(db, actor, row.exam_cycle_id, {row.student_id: [_paper_entry(row)]})
     db.commit()
-    return candidate_body(row, cycle)
+    return candidate_body(row, cycle, _statuses(db, [row.student_id]).get(row.student_id))

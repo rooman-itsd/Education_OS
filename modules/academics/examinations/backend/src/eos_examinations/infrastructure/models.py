@@ -348,6 +348,21 @@ class PersonAccount(Base, TenantMixin, TimestampMixin):
     linked_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class PersonStatus(Base, TenantMixin, TimestampMixin):
+    """A student-information person's status (`person.created` and `person.status-changed`), the source of the
+    eligibility input "student status" (FR-7). Kept as received: the module maps it to an outcome in domain/eligibility.py and
+    never decides what a status means for the person. One row per person; `status_as_of` is the envelope time of the event that
+    set it, so an older event never replaces a newer one."""
+
+    __tablename__ = f"{PREFIX}person_status"
+    __table_args__ = (UniqueConstraint("organisation_id", "person_id", name="uq_examinations_person_status"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    person_id: Mapped[str] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(String(40))
+    status_as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class RegistrationRef(Base, TenantMixin, TimestampMixin):
     """Read model of an enrolment-registration course registration (PRD section 9), the source of who may become a
     candidate. Written by the `course-registration.confirmed` and `.withdrawn` consumers (application/consumers.py).
@@ -502,6 +517,7 @@ TABLES = [
         ResultRow,
         HallTicketRow,
         PersonAccount,
+        PersonStatus,
         ProcessedEvent,
         AuditEntry,
     )

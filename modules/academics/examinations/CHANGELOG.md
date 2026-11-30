@@ -3,6 +3,12 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Eligibility inputs (issue #325, direction J): migration `ex_0011` adds `examinations_person_status`, kept from
+  `student-information.person.created` and `.person.status-changed`. Student status is mapped explicitly (`active` passes,
+  `suspended` and `withdrawn` fail, anything else or nothing received is a manual review). A cycle with no minimum attendance is now
+  *pending configuration* instead of "not required". `Candidate.pending_reasons` (additive) says why each input is pending. No
+  attendance or dues source is wired, so no candidate becomes eligible automatically. See docs/reviewer-decisions.md section 21.
+  Tests: `test_person_status.py`, `test_api_candidates.py`, `test_domain_eligibility.py`, `test_migrations.py` (ex_0011).
 - Student identity and the authentication contract (issue #325): migration `ex_0010` adds `examinations_person_account`, kept from
   `student-information.person.account-linked` (a new consumer); `/me/exam-schedule`, `/me/results` and `/me/hall-tickets` now find a student's rows
   by the person their account is linked to, with their own user id as the fallback while no link is known. All 53 operations declare `401`
