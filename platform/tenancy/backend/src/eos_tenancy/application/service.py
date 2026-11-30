@@ -314,6 +314,15 @@ def organisation_name(db: Session, organisation_id: str) -> str | None:
     return org.name if org else None
 
 
+def active_organisation_ids(db: Session) -> list[str]:
+    """The ids of the organisations that can sign in (status `active`), for a platform service that may not import tenancy.
+    Published on the `eos.active_organisations` entry point; platform/scheduler seeds each one's default schedules from it."""
+    with platform_scope():
+        return list(
+            db.scalars(select(Organisation.id).where(Organisation.status == "active").order_by(Organisation.created_at))
+        )
+
+
 def organisation_timezone(db: Session, organisation_id: str) -> str | None:
     """The organisation's IANA time zone, or None when none is set. Published on the `eos.organisation_timezone` entry
     point (eos_core.organisation), so a process that is not the API (the event-bus relay running a scheduled job's

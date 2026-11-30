@@ -126,3 +126,21 @@ def test_validate_accepts_real_iana_names(name):
 def test_validate_refuses_everything_else(name):
     with pytest.raises(InvalidTimezoneError):
         validate_timezone(name)
+
+
+def test_the_active_organisations_are_listed_for_the_scheduler_and_only_the_active_ones(client, org):
+    from eos_core.tenant import platform_scope
+    from eos_tenancy.application.service import active_organisation_ids
+    from eos_tenancy.domain.models import Organisation
+
+    suspended = organisation(client, f"tz-{uuid.uuid4().hex[:8]}")
+    with platform_scope(), SessionLocal() as db:
+        db.get(Organisation, suspended["org"]["id"]).status = "suspended"
+        db.commit()
+    with SessionLocal() as db:
+        ids = active_organisation_ids(db)
+    assert org["org"]["id"] in ids and suspended["org"]["id"] not in ids
+    declared = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    assert declared["project"]["entry-points"]["eos.active_organisations"] == {
+        "tenancy": "eos_tenancy.application.service:active_organisation_ids"
+    }
