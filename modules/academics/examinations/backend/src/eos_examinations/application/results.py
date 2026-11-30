@@ -1,19 +1,26 @@
-"""Use cases for results (docs/prd.md FR-13 to FR-17, contracts/openapi.yaml): computeResults, approveResultsDepartment,
-approveResults, publishResults, listResults, listMyResults and reviseResult. They share the conventions of
+"""Use cases for results (docs/prd.md FR-13 to FR-17, contracts/openapi.yaml): computeResults, submitResultsForApproval,
+publishResults, listResults, listMyResults and reviseResult, and the outcome of an approval (`apply_approval_outcome`). They share the conventions of
 application/service.py (one transaction wrapper, one audit writer, one clock): domain rules first, an audit entry per state
 change, the contract's events, one commit, everything rolled back on any failure.
 
 Decisions (issue #325):
-- D4, the state machine is owned by this module (Q10: no platform/workflow): `computed`, then department approval
-  (`department_approved`, key `result:approve-department`), then organisation approval (`approved`, key
-  `result:approve-all`), then publication (`published`, key `result:publish`). A revision makes a new published version.
-- The caller's department is unknown (Q13, D14), so `result:approve-department` and `result:read-department` alone grant
-  nothing and are refused (403), as for candidates and marks; the organisation-wide keys do the work. The department
-  stage is recorded (who, when) all the same, so the second stage is a separate, auditable decision.
+- Approval is platform/workflow's (approved direction A, 30 Nov 2026; Q10 confirmed by Himanshu and Faizan): this module
+  does not approve anything itself. `submitResultsForApproval` sends the computed results of the selected offerings (all of
+  them when none are named) in one request, entity type `examinations.result_set`, chain `examinations.results`, through
+  `eos_core.workflow.submit`, and marks them `pending_approval`. The outcome arrives as `workflow.request.approved` (results
+  become `approved`, with the approver and the time of the event) or `workflow.request.rejected` (back to `computed`, to
+  be recomputed or submitted again). The chain's steps and approvers (a department head, the organisation) are the
+  organisation's own configuration in platform/workflow, so no department is needed here (Q13 does not apply to approval).
+- When the organisation has no `examinations.results` chain (or workflow is not wired in this process) the submission is
+  refused with 409 `approval_not_set_up` and changes nothing; publication stays blocked because nothing becomes `approved`.
+- The earlier module-owned stages are gone (`approveResultsDepartment`, `approveResults`). Rows they left are not rewritten:
+  `approved` and `published` rows stay as they are with their audit trail, and a `department_approved` row (a partial
+  approval of the retired flow) can be submitted to workflow like a `computed` one; who approved it and when stays on the row.
+  Publication, as before, is `result:publish`.
 - Every state change is guarded by the locked cycle row and the status each result must be in, so a retried request
-  repeats nothing: a result already past the stage is reported under `skipped`, never advanced twice and never
+  repeats nothing (a redelivered outcome event finds nothing pending): a result already past the stage is reported under `skipped`, never advanced twice and never
   published twice. A result in an earlier stage than the one asked for is a 409 when its offering was named.
-- Computation, approval and publication need the cycle in `evaluation`; once its results are published the cycle is
+- Computation, submission and publication need the cycle in `evaluation`; once its results are published the cycle is
   closed to them (409 `cycle_results_published`), and revision is the only change left (FR-17).
 - Publication publishes one `result.published` event per student with the course results published now; when every
   offering of the cycle has its papers locked and its results published, the cycle moves to `results_published`.
@@ -25,6 +32,8 @@ from __future__ import annotations
 from collections import defaultdict
 from decimal import Decimal
 
+from eos_core import workflow as wf
+from eos_core.db import new_id
 from sqlalchemy.orm import Session
 
 from ..domain import marks as mk
@@ -48,7 +57,7 @@ from ..infrastructure.models import (
 )
 from . import candidates as cnd
 from . import service as base
-from .access import RESULT_APPROVE_ALL, RESULT_READ_ALL, Actor
+from .access import RESULT_READ_ALL, Actor
 from .errors import ExaminationsError, forbidden, not_found
 
 REASON_MAX = 500
@@ -145,6 +154,7 @@ def result_body(row: ResultRow, ref: OfferingRef | None = None) -> dict:
         "passed": row.passed,
         "status": row.status,
         "approved_by": row.approved_by,
+        "approval_request_id": row.approval_request_id,
         "published_at": iso(row.published_at),
         "revision_reason": row.revision_reason,
     }
@@ -366,11 +376,7 @@ def _advance(
     for row in moved:
         before = row.status
         row.status = target
-        if target == rs.DEPARTMENT_APPROVED:
-            row.department_approved_by, row.department_approved_at = actor.user_id, now
-        elif target == rs.APPROVED:
-            row.approved_by, row.approved_at = actor.user_id, now
-        elif target == rs.PUBLISHED:
+        if target == rs.PUBLISHED:
             row.published_by, row.published_at = actor.user_id, now
         base._audit(db, actor, action, "exam_result", row, before={"status": before}, after={"status": target})
     return moved, skipped
@@ -380,41 +386,131 @@ def _counts(rows: list[ResultRow]) -> tuple[int, int]:
     return len({r.course_offering_id for r in rows}), len(rows)
 
 
+def _not_set_up(reason: str, message: str) -> ExaminationsError:
+    return ExaminationsError(
+        409,
+        "approval_not_set_up",
+        f"Approval not set up: {message}. Ask an administrator to create the approval chain "
+        f"'{rs.WORKFLOW_CHAIN}' in workflow; results stay computed and cannot be published until it is approved.",
+        reason=reason,
+        chain_code=rs.WORKFLOW_CHAIN,
+    )
+
+
 @base.transactional
-def approve_results_department(db: Session, actor: Actor, exam_cycle_id: str, body: object) -> dict:
-    """FR-14, first stage: `computed` results become `department_approved`. The caller's department is unknown (Q13), so
-    the stage needs the organisation-wide key; `result:approve-department` alone is refused."""
-    if not actor.can(RESULT_APPROVE_ALL):
-        raise forbidden(
-            "examinations:result:approve-department needs the caller's department, which is not known yet (Q13)"
+def submit_results_for_approval(db: Session, actor: Actor, exam_cycle_id: str, body: object) -> dict:
+    """FR-14: the computed results of the selected offerings go to platform/workflow in one request. They become
+    `pending_approval` and cannot be recomputed or published until the outcome arrives. Results already submitted, approved or
+    published are listed under `skipped`, so a retry (or a double click) submits nothing twice. With no approval chain in the
+    organisation nothing changes and the answer is 409 `approval_not_set_up`."""
+    cycle = _cycle(db, exam_cycle_id)
+    selected = _selection(body)
+    _require_evaluation(cycle)
+    current = _current(db, cycle.id)
+    offerings = sorted(selected if selected is not None else current)
+    ready: list[ResultRow] = []
+    skipped: list[dict] = []
+    for offering_id in offerings:
+        rows = current.get(offering_id, [])
+        if not rows:
+            if selected is not None:
+                skipped.append({"course_offering_id": offering_id, "reason": "no_results"})
+            continue
+        waiting = [r for r in rows if r.status in rs.SUBMITTABLE]
+        if waiting:
+            ready.extend(waiting)
+        elif selected is not None:
+            skipped.append({"course_offering_id": offering_id, "reason": f"already_{rows[0].status}"})
+    if not ready:
+        db.commit()
+        return _summary(cycle.id, 0, 0, skipped)
+    set_id = new_id()
+    offering_count, result_count = _counts(ready)
+    try:
+        request = wf.submit(
+            db,
+            actor.organisation_id,
+            chain_code=rs.WORKFLOW_CHAIN,
+            entity_type=rs.WORKFLOW_ENTITY_TYPE,
+            entity_id=set_id,
+            title=f"Results of {cycle.name} ({cycle.code})",
+            requested_by=actor.user_id,
+            description=f"{result_count} results of {offering_count} course offerings, for approval before publication",
+            context={"exam_cycle_id": cycle.id, "course_offerings": offering_count, "results": result_count},
+            client_token=set_id,
         )
-    cycle = _cycle(db, exam_cycle_id)
-    selected = _selection(body)
-    _require_evaluation(cycle)
-    moved, skipped = _advance(
-        db,
-        actor,
-        cycle,
-        selected,
-        source=rs.COMPUTED,
-        target=rs.DEPARTMENT_APPROVED,
-        action="exam_result.department_approved",
-    )
+    except wf.WorkflowUnavailableError:
+        raise _not_set_up("workflow_not_wired", "approval is not available in this deployment") from None
+    except wf.WorkflowRefusedError as refused:
+        if refused.code == wf.UNKNOWN_CHAIN:
+            raise _not_set_up("unknown_chain", "this organisation has no results approval chain") from None
+        if refused.code == wf.CHAIN_HAS_NO_STEPS:
+            raise _not_set_up("chain_has_no_steps", "the results approval chain has no approval step") from None
+        raise
+    for row in ready:
+        before = row.status
+        row.status = rs.PENDING_APPROVAL
+        row.approval_set_id, row.approval_request_id = set_id, request["id"]
+        base._audit(
+            db,
+            actor,
+            "exam_result.submitted_for_approval",
+            "exam_result",
+            row,
+            before={"status": before},
+            after={"status": rs.PENDING_APPROVAL, "approval_request_id": request["id"]},
+        )
     db.commit()
-    return _summary(cycle.id, *_counts(moved), skipped)
+    return {**_summary(cycle.id, offering_count, result_count, skipped), "approval_request_id": request["id"]}
 
 
-@base.transactional
-def approve_results(db: Session, actor: Actor, exam_cycle_id: str, body: object) -> dict:
-    """FR-14, second stage: `department_approved` results become `approved`, with approver and time."""
-    cycle = _cycle(db, exam_cycle_id)
-    selected = _selection(body)
-    _require_evaluation(cycle)
-    moved, skipped = _advance(
-        db, actor, cycle, selected, source=rs.DEPARTMENT_APPROVED, target=rs.APPROVED, action="exam_result.approved"
-    )
-    db.commit()
-    return _summary(cycle.id, *_counts(moved), skipped)
+def apply_approval_outcome(
+    db: Session,
+    organisation_id: str,
+    *,
+    set_id: str,
+    request_id: str,
+    approved: bool,
+    by: str,
+    comments: str | None,
+    at,
+) -> int:
+    """The outcome of the workflow request a result set was submitted in. The results still `pending_approval` in that very
+    request become `approved` (approver and time of the event), or `computed` again when it was rejected (to be recomputed or
+    submitted afresh; the rejection and its comments stay in the audit trail). Returns how many results changed: none for a
+    request that is not ours, was already applied, or names results that have moved on, which makes a redelivery safe."""
+    rows = [
+        r
+        for r in db.scalars(repo.q(db, ResultRow).where(ResultRow.approval_set_id == set_id))
+        if r.status == rs.PENDING_APPROVAL and r.approval_request_id == request_id
+    ]
+    actor = Actor(user_id=by, organisation_id=organisation_id)
+    for row in sorted(rows, key=lambda r: (r.course_offering_id, r.student_id, r.id)):
+        if approved:
+            row.status, row.approved_by, row.approved_at = rs.APPROVED, by, at
+            base._audit(
+                db,
+                actor,
+                "exam_result.approved",
+                "exam_result",
+                row,
+                before={"status": rs.PENDING_APPROVAL},
+                after={"status": rs.APPROVED, "approved_by": by},
+                reason=(comments[:REASON_MAX] if comments else None),
+            )
+        else:
+            row.status, row.approval_set_id, row.approval_request_id = rs.COMPUTED, None, None
+            base._audit(
+                db,
+                actor,
+                "exam_result.approval_rejected",
+                "exam_result",
+                row,
+                before={"status": rs.PENDING_APPROVAL},
+                after={"status": rs.COMPUTED},
+                reason=(comments[:REASON_MAX] if comments else None),
+            )
+    return len(rows)
 
 
 def _offering_credits(refs: dict[str, OfferingRef], offering_id: str) -> Decimal | None:
@@ -675,11 +771,11 @@ def revise_result(db: Session, actor: Actor, result_id: str, body: object) -> di
 
 
 __all__ = [
-    "approve_results",
-    "approve_results_department",
+    "apply_approval_outcome",
     "compute_results",
     "list_my_results",
     "list_results",
     "publish_results",
     "revise_result",
+    "submit_results_for_approval",
 ]

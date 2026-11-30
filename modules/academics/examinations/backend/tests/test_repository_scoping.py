@@ -207,6 +207,7 @@ def seed(org: str) -> dict:
         exam_paper_ids=[],
     )
     account = m.PersonAccount(id=new(), organisation_id=org, person_id=new(), identity_user_id=new())
+    person_status = m.PersonStatus(id=new(), organisation_id=org, person_id=new(), status="active", status_as_of=NOW)
     marker = m.ProcessedEvent(
         id=new(), organisation_id=org, event_id=new(), name="academic-management.offering.created"
     )
@@ -220,7 +221,27 @@ def seed(org: str) -> dict:
         summary="created",
         occurred_at=NOW,
     )
-    rows = [g, band, a, comp, c, p, s, link, d, cand, mark, ref, registration, result, ticket, account, marker, audit]
+    rows = [
+        g,
+        band,
+        a,
+        comp,
+        c,
+        p,
+        s,
+        link,
+        d,
+        cand,
+        mark,
+        ref,
+        registration,
+        result,
+        ticket,
+        account,
+        person_status,
+        marker,
+        audit,
+    ]
     with _db(org) as db:
         for row in rows:  # parents first, committed one by one so a foreign key never points at nothing
             db.add(row)

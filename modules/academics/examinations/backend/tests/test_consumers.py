@@ -122,6 +122,10 @@ def test_the_consumers_are_exactly_the_events_of_the_manifest_and_the_entry_poin
         "enrolment-registration.course-registration.confirmed",  # test_consumers_registration.py
         "enrolment-registration.course-registration.withdrawn",
         "student-information.person.account-linked",  # test_person_account.py
+        "student-information.person.created",  # test_person_status.py
+        "student-information.person.status-changed",
+        "workflow.request.approved",  # test_api_results.py
+        "workflow.request.rejected",
         "identity.user.erased",  # test_person_erasure.py
         "student-information.person.erased",
     }

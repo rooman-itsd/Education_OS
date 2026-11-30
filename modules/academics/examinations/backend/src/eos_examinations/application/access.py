@@ -52,8 +52,7 @@ RESULT_READ_OWN = f"{MODULE}:result:read-own"
 RESULT_READ_DEPARTMENT = f"{MODULE}:result:read-department"
 RESULT_READ_ALL = f"{MODULE}:result:read-all"
 RESULT_COMPUTE = f"{MODULE}:result:compute"
-RESULT_APPROVE_DEPARTMENT = f"{MODULE}:result:approve-department"
-RESULT_APPROVE_ALL = f"{MODULE}:result:approve-all"
+RESULT_SUBMIT = f"{MODULE}:result:submit"
 RESULT_PUBLISH = f"{MODULE}:result:publish"
 RESULT_REVISE = f"{MODULE}:result:revise"
 REPORT_READ_DEPARTMENT = f"{MODULE}:report:read-department"
@@ -98,8 +97,7 @@ PERMISSION_KEYS = (
     RESULT_READ_DEPARTMENT,
     RESULT_READ_ALL,
     RESULT_COMPUTE,
-    RESULT_APPROVE_DEPARTMENT,
-    RESULT_APPROVE_ALL,
+    RESULT_SUBMIT,
     RESULT_PUBLISH,
     RESULT_REVISE,
     REPORT_READ_DEPARTMENT,

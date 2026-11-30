@@ -97,7 +97,9 @@ def results_pending_report(db: Session, actor: Actor, exam_cycle_id: str | None)
             ),
         )
         approving = [
-            o for o, rows in current.items() if any(r.status in (rs.COMPUTED, rs.DEPARTMENT_APPROVED) for r in rows)
+            o
+            for o, rows in current.items()
+            if any(r.status in (rs.COMPUTED, rs.DEPARTMENT_APPROVED, rs.PENDING_APPROVAL) for r in rows)
         ]
         add(
             "awaiting_approval",
@@ -106,7 +108,7 @@ def results_pending_report(db: Session, actor: Actor, exam_cycle_id: str | None)
                 as_utc(r.created_at)
                 for o in approving
                 for r in current[o]
-                if r.status in (rs.COMPUTED, rs.DEPARTMENT_APPROVED)
+                if r.status in (rs.COMPUTED, rs.DEPARTMENT_APPROVED, rs.PENDING_APPROVAL)
             ),
         )
         publishing = [o for o, rows in current.items() if any(r.status == rs.APPROVED for r in rows)]
