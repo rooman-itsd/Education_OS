@@ -4,7 +4,7 @@ name: admissions
 kind: feature              # feature | platform | integration
 domain: student-lifecycle
 tier: common        # core (platform) | common (every institution) | specialized (one field)
-version: 0.1.0
+version: 0.2.0
 status: in-progress       # planned | in-progress | stable | deprecated
 description: "Online application, document verification, merit lists, counselling and offers."
 owners: [praveen-rooman]  # GitHub handles. Keep in sync with CODEOWNERS.
@@ -21,7 +21,9 @@ exposes:
   permissions: contracts/permissions.yaml
 
 # Events this module subscribes to (by name, from other modules' events.yaml).
-consumes_events: []
+consumes_events:
+  - identity.user.erased
+  - student-information.person.erased
 
 # Config this module needs. Document every key in config/env.example.
 config: config/env.example

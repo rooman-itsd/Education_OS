@@ -3,6 +3,15 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Organisation administrators download their own organisation's export (DPDP, gap D12). `GET /organisation/export`
+  returns the super admin's export document (same code path and format, `schema_version` 1) for the caller's
+  organisation only, taken from the token. New key `tenancy:organisation:export`, granted to `org-admin`. At most
+  one per organisation per `TENANCY_SELF_EXPORT_INTERVAL_MINUTES` (default 60), whichever administrator asks;
+  more is refused with 429, `{"code": "export_rate_limited", "retry_after": <seconds>}` and `Retry-After`. A
+  super admin's export does not count; a failed export does not use the slot. `tenancy.organisation.exported`
+  carries the administrator as actor and a new `self_service` flag (false for a super admin's export). Files stay
+  document references, as in the super admin's export. Migration `tenancy_0005` adds `last_self_export_at` to
+  `tenancy_organisation`. Contract 0.5.0 (additive).
 - `active_organisation_ids` is published on the `eos.active_organisations` entry point (the ids of organisations with status `active`), for platform/scheduler's default schedules. Test: `test_organisation_timezone.py`.
 - The organisation's IANA time zone (decision D1): migration `tenancy_0004` adds `tenancy_organisation.timezone` (nullable, no default, no row
   changed). `PATCH /organisation` (permission `tenancy:organisation:manage`) sets or clears it with `{"timezone": "Asia/Kolkata"}`; any name
