@@ -20,7 +20,7 @@ Reports (`application/reports.py`): results pending by stage and the results sum
 
 Hall tickets (`application/hall_tickets.py`, table `examinations_hall_ticket`, migration `ex_0009`): issue, withhold, revoke, list, a student's own tickets and the report behind the `hall-tickets-issued` widget. The ticket file and a dues check are not built (decisions file, section 18).
 
-Results (`application/results.py`, `domain/results.py`, table `examinations_result`, migration `ex_0008`): `computeResults`, `approveResultsDepartment`, `approveResults`, `publishResults`, `listResults`, `listMyResults` and `reviseResult` run the state machine of decision D4 (computed, department approved, approved, published; a revision adds a version). The rules are in the decisions file, section 17.
+Results (`application/results.py`, `domain/results.py`, table `examinations_result`, migration `ex_0008`): `computeResults`, `submitResultsForApproval`, `publishResults`, `listResults`, `listMyResults` and `reviseResult` run the results flow: computed, `pending_approval` in `platform/workflow` (chain `examinations.results`, entity `examinations.result_set`; the outcome arrives as `workflow.request.approved` or `.rejected`), approved, published; a revision adds a version. Without the chain the module answers "Approval not set up" and publication stays blocked. The rules are in the decisions file, sections 17 and 22.
 
 Exam scheduling, hall tickets, evaluation, results, transcripts.
 

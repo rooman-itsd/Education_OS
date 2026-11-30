@@ -3,6 +3,14 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Results approval through platform/workflow (issue #325, approved direction A): migration `ex_0012` adds `approval_set_id` and
+  `approval_request_id` to `examinations_result` (no row changes). `submitResultsForApproval` (`POST /exam-cycles/{id}/results/submit-for-approval`,
+  key `result:submit`) replaces `approveResultsDepartment` and `approveResults` (removed, with the keys `result:approve-department` and
+  `result:approve-all`): it submits the computed results in one request through `eos_core.workflow.submit` (chain `examinations.results`,
+  entity `examinations.result_set`) and marks them `pending_approval`. The module consumes `workflow.request.approved` (results become
+  `approved`) and `.rejected` (back to `computed`). Without the chain the answer is 409 `approval_not_set_up` and publication stays blocked.
+  `ResultStatus` gains `pending_approval`; `Result` gains `approval_request_id`. See docs/reviewer-decisions.md section 22.
+  Tests: `test_api_results.py`, `test_api_contract.py`, `test_migrations.py` (ex_0012).
 - Eligibility inputs (issue #325, direction J): migration `ex_0011` adds `examinations_person_status`, kept from
   `student-information.person.created` and `.person.status-changed`. Student status is mapped explicitly (`active` passes,
   `suspended` and `withdrawn` fail, anything else or nothing received is a manual review). A cycle with no minimum attendance is now

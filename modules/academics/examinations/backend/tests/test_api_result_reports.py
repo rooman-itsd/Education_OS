@@ -9,7 +9,7 @@ pytest.importorskip("eos_core", reason="needs eos_core on PYTHONPATH (see confte
 from conftest import BASE, FACULTY, HEAD, STUDENT, make_cycle, make_grading, ok, set_row, uid  # noqa: E402
 from eos_examinations.infrastructure.models import ExamCycleRow, ExamPaperRow  # noqa: E402
 from test_api_contract import SCHEMAS, check  # noqa: E402
-from test_api_results import add_ref, compute, offering, through_approval, url  # noqa: E402
+from test_api_results import add_ref, compute, offering, outcome, through_approval, url  # noqa: E402
 
 
 @pytest.fixture
@@ -32,16 +32,14 @@ def stages(client, h, cycle_id) -> dict[str, int]:
     return {s["stage"]: s["count"] for s in item["stages"]}
 
 
-def test_the_pending_report_follows_an_offering_through_the_pipeline(client, org, h, cycle):
+def test_the_pending_report_follows_an_offering_through_the_pipeline(client, org, h, cycle, workflow):
     o = offering(client, org, h, cycle, [(uid(), 50, 50)])
     assert stages(client, h, cycle["id"]) == {"awaiting_computation": 1}  # papers locked, nothing computed
     compute(client, h, cycle)
     assert stages(client, h, cycle["id"]) == {"awaiting_approval": 1}
-    ok(client.post(url(cycle, "approve-department"), headers=h))
-    assert stages(client, h, cycle["id"]) == {
-        "awaiting_approval": 1
-    }  # department-approved still waits for the organisation
-    ok(client.post(url(cycle, "approve"), headers=h))
+    request = ok(client.post(url(cycle, "submit-for-approval"), headers=h))["approval_request_id"]
+    assert stages(client, h, cycle["id"]) == {"awaiting_approval": 1}  # submitted still waits for the approvers
+    outcome(org.id, workflow, request)
     assert stages(client, h, cycle["id"]) == {"awaiting_publication": 1}
     ok(client.post(url(cycle, "publish"), json={"course_offering_ids": [o["id"]]}, headers=h))
     assert stages(client, h, cycle["id"]) == {}  # nothing left to do

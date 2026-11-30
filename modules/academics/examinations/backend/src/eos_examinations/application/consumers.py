@@ -33,6 +33,11 @@ as `person_status`):
 - both events -> person_status.status, as received (a status this module does not know is kept, and is a manual review, never a
   pass: domain/eligibility.py maps it). Replaced only by an event that occurred at or after the one that set it.
 
+Implemented for the results approval (platform/workflow's `workflow.request.approved` and `.rejected`):
+- an outcome whose `entity_type` is `examinations.result_set` -> the results submitted in that request become `approved`, or
+  go back to `computed` when it was rejected. Every other module's workflow request is not ours and is ignored. An outcome that
+  finds nothing pending (a redelivery, a request already applied) changes nothing.
+
 Delivery is at-least-once and unordered (platform/event-bus/contracts/events.yaml), so:
 - Idempotency is keyed on the envelope id, recorded per organisation in `processed_event` before the event is applied;
   a repeated id does nothing. The marker is written in the handler's own transaction, so a failure rolls it back and the
@@ -55,10 +60,12 @@ from decimal import Decimal
 from eos_core.tenant import resolve_organisation
 from sqlalchemy.orm import Session
 
+from ..domain import results as rs
 from ..domain.errors import DomainRuleError
 from ..domain.values import require_id, require_instant, require_number, require_text
 from ..infrastructure import repository as repo
 from ..infrastructure.models import OfferingRef, PersonAccount, PersonStatus, ProcessedEvent, RegistrationRef, as_utc
+from . import results as results_use_cases
 
 log = logging.getLogger("eos.examinations")
 
@@ -69,6 +76,8 @@ ENROLMENT = "enrolment-registration"
 REGISTRATION_CONFIRMED = f"{ENROLMENT}.course-registration.confirmed"
 REGISTRATION_WITHDRAWN = f"{ENROLMENT}.course-registration.withdrawn"
 ACCOUNT_LINKED = "student-information.person.account-linked"
+WORKFLOW_APPROVED = "workflow.request.approved"
+WORKFLOW_REJECTED = "workflow.request.rejected"
 PERSON_CREATED = "student-information.person.created"
 PERSON_STATUS_CHANGED = "student-information.person.status-changed"
 
@@ -281,6 +290,34 @@ def on_person_status_changed(db: Session, event) -> str:
     return _receive(db, event, _person_status)
 
 
+def _approval_outcome(approved: bool):
+    def apply(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+        if p.get("entity_type") != rs.WORKFLOW_ENTITY_TYPE:
+            return IGNORED
+        set_id, request_id = _id(p, "entity_id"), _id(p, "request_id")
+        by = _id(p, "approved_by" if approved else "rejected_by")
+        comments = p.get("comments")
+        if comments is not None and not isinstance(comments, str):
+            raise ValueError("comments must be text")
+        changed = results_use_cases.apply_approval_outcome(
+            db, org, set_id=set_id, request_id=request_id, approved=approved, by=by, comments=comments, at=occurred_at
+        )
+        return APPLIED if changed else IGNORED
+
+    return apply
+
+
+_approved, _rejected = _approval_outcome(True), _approval_outcome(False)
+
+
+def on_workflow_approved(db: Session, event) -> str:
+    return _receive(db, event, _approved)
+
+
+def on_workflow_rejected(db: Session, event) -> str:
+    return _receive(db, event, _rejected)
+
+
 def on_registration_confirmed(db: Session, event) -> str:
     return _receive(db, event, _registration_confirmed)
 
@@ -306,4 +343,6 @@ CONSUMERS = {
     ACCOUNT_LINKED: on_account_linked,
     PERSON_CREATED: on_person_created,
     PERSON_STATUS_CHANGED: on_person_status_changed,
+    WORKFLOW_APPROVED: on_workflow_approved,
+    WORKFLOW_REJECTED: on_workflow_rejected,
 }
