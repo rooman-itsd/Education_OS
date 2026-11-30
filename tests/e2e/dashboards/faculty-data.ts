@@ -23,6 +23,7 @@ const AM = "/api/v1/academic-management";
 const ER = "/api/v1/enrolment-registration";
 const LMS = "/api/v1/lms";
 const EX = "/api/v1/examinations";
+const TA = "/api/v1/timetable-attendance";
 const day = 24 * 3600 * 1000;
 const iso = (offsetDays: number, hour?: number) => {
   const d = new Date(Date.now() + offsetDays * day);
@@ -71,6 +72,8 @@ export interface TeachingData {
   assignment: { id: string };
   paper: { id: string };
   session: { id: string };
+  /** The academic-management faculty assignment that makes `faculty` the instructor of the offering. */
+  facultyAssignment: { id: string };
 }
 
 export async function seedTeaching(request: APIRequestContext, admin: OrganisationAdmin, faculty: DashboardUser): Promise<TeachingData> {
@@ -109,7 +112,11 @@ export async function seedTeaching(request: APIRequestContext, admin: Organisati
     academic_period_id: term.id,
     sections: [{ code: "A", capacity: 30 }],
   });
-  await post(request, hod, `${AM}/offerings/${created.id}/faculty-assignments`, { faculty_id: faculty.id, role: "primary", contact_hours: 4 });
+  const facultyAssignment = await post<{ id: string }>(request, hod, `${AM}/offerings/${created.id}/faculty-assignments`, {
+    faculty_id: faculty.id,
+    role: "primary",
+    contact_hours: 4,
+  });
   await post(request, hod, `${AM}/offerings/${created.id}/status`, { status: "open" });
   const offering = await get<TeachingData["offering"]>(request, hod, `${AM}/offerings/${created.id}`);
   const section = offering.sections[0]!;
@@ -190,5 +197,35 @@ export async function seedTeaching(request: APIRequestContext, admin: Organisati
   await post(request, exams, `${EX}/duties`, { staff_id: faculty.id, duty_type: "invigilation", exam_session_id: session.id });
   await post(request, exams, `${EX}/duties`, { staff_id: faculty.id, duty_type: "evaluation", exam_paper_id: paper.id });
 
-  return { faculty, other, hod, students, term, offering, space, assignment: draft, paper, session };
+  return { faculty, other, hod, students, term, offering, space, assignment: draft, paper, session, facultyAssignment };
+}
+
+export interface ScheduledClassData {
+  scheduledClass: { id: string; starts_at: string; ends_at: string };
+  /** A timetable administrator: the role that creates classes (no dashboard layout lists it yet). */
+  timetableAdmin: DashboardUser;
+}
+
+/**
+ * timetable-attendance: one class of the offering `seedTeaching` made, taught by its faculty member, that started five
+ * minutes ago and ends in 55: today, inside the marking window and not yet marked. The class needs the offering, section and
+ * faculty-assignment events (all published while seeding), so creating it waits for them.
+ */
+export async function seedScheduledClass(request: APIRequestContext, admin: OrganisationAdmin, data: TeachingData): Promise<ScheduledClassData> {
+  const timetableAdmin = await addUser(request, admin, "timetable-attendance-admin");
+  const now = Date.now();
+  const scheduledClass = await untilDelivered<ScheduledClassData["scheduledClass"]>("scheduled class", () =>
+    request.post(`${TA}/scheduled-classes`, {
+      headers: as(timetableAdmin),
+      data: {
+        course_offering_id: data.offering.id,
+        section_id: data.offering.sections[0]!.id,
+        instructor_assignment_id: data.facultyAssignment.id,
+        starts_at: new Date(now - 5 * 60_000).toISOString(),
+        ends_at: new Date(now + 55 * 60_000).toISOString(),
+        location_label: VENUE,
+      },
+    }),
+  );
+  return { scheduledClass, timetableAdmin };
 }
