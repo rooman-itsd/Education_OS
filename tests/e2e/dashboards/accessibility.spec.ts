@@ -12,8 +12,9 @@ import { signIn, standardPlan } from "./widgets";
  * - keyboard: Tab reaches the controls in order and every focused control shows a focus indicator (an outline or a shadow);
  * - reflow: no horizontal scrolling at 320 CSS pixels wide (WCAG 1.4.10) and at 200% zoom (a 640 pixel window);
  * - widgets: each card is a labelled region or has a heading.
- * Contrast is not asserted here: it needs the computed colours of every text node against its real background, which the UI kit's
- * tokens already fix (a design review, not a DOM rule). What this spec cannot see is listed in docs/team/accessibility.md.
+ * - contrast: the computed colour of each text node against its real background reaches WCAG 1.4.3 (4.5:1, or 3:1 for large text);
+ *   text over an image or a gradient cannot be judged from the DOM and is counted as not judged.
+ * A DOM check is not a screen-reader test: what this spec cannot see is listed in docs/team/accessibility.md.
  */
 
 let student: DashboardUser;

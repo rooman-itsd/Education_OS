@@ -3,7 +3,7 @@
  * localisation framework). A key is the English message's name, not its text, so the English can be reworded without breaking
  * the other languages. `{name}` marks a value filled in by `t(key, { name })`.
  *
- * To add a string: add the key to `en`, then to every other language in the same change (the test in tests/i18n.test.ts fails
+ * To add a string: add the key to `en`, then to every other language in the same change (the test in tests/i18n.test.tsx fails
  * if a language lacks a key or uses other placeholders). A language missing a key at runtime falls back to English, so a late
  * translation never shows a blank. The Hindi was written for this scaffold and needs a native speaker's review before release.
  * Strings that are not here are not translated yet: the scaffold covers the sign-in screen and the language switcher; the
