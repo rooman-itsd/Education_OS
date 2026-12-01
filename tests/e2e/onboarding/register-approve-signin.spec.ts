@@ -44,6 +44,8 @@ test("register, approve, sign in, dashboard", async ({ page, request }) => {
     await page.getByLabel("Your name").fill("E2E Admin");
     await page.getByLabel("Work email").fill(org.email);
     await page.getByLabel("Password").fill(org.password);
+    // Required since #669: the administrator accepts the Terms and has read the Privacy Notice (#665 records it).
+    await page.getByLabel(/I agree to the Terms of Service/).check();
     await page.getByRole("button", { name: "Create organisation" }).click();
   });
 
