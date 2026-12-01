@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: tenancy API
-  version: 0.5.0
+  version: 0.6.0
   description: "Organisations (tenants), self-service registration, academy type, entitlements. See ADR-0005."
 servers:
   - url: /api/v1/tenancy
@@ -41,6 +41,20 @@ paths:
       summary: Ask to change academic package (academy type). Takes effect only when a super admin approves. Permission tenancy:organisation:manage.
       requestBody: { content: { application/json: { schema: { type: object, required: [academy_type], properties: { academy_type: { type: string } } } } } }
       responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Organisation" } } } } }
+  /organisation/terms/accept:
+    post:
+      summary: >-
+        Accept the Terms of Service / Privacy Notice version in force now on the organisation's behalf (DPDP, gap
+        D17): terms_version, terms_accepted_at and terms_accepted_by are recorded, as at registration, and
+        tenancy.organisation.terms_accepted is published. terms_version in the body, when given, must be the
+        version in force (the one the administrator was shown), else 409 terms_version_mismatch. Accepting the
+        version already accepted changes nothing. Refused during impersonation. Sign-in is never blocked on the
+        terms; the admin screens show a prompt while terms_current is false. Permission tenancy:organisation:manage.
+      requestBody: { required: false, content: { application/json: { schema: { type: object, properties: { terms_version: { type: string, maxLength: 40, description: "The version the administrator read (terms_version_current)" } } } } } }
+      responses:
+        "200": { description: The organisation with the new record, content: { application/json: { schema: { $ref: "#/components/schemas/Organisation" } } } }
+        "403": { description: The caller lacks tenancy:organisation:manage, belongs to no organisation, or is impersonated }
+        "409": { description: "terms_version_mismatch: the body names a version other than the one in force" }
   /admin/organisations/{id}/approve:
     post:
       summary: Approve the organisation's academic package, at registration or for a requested change. Super admin only (platform:organisations:manage).
@@ -61,7 +75,7 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AcademyType" } } } } }
   /organisation:
     get:
-      summary: The caller's organisation.
+      summary: The caller's organisation, with terms_current and terms_version_current.
       responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Organisation" } } } } }
     patch:
       summary: Update name, branding or settings. Permission tenancy:organisation:manage.
@@ -214,6 +228,8 @@ components:
         terms_version: { type: string, nullable: true, description: "Version of the Terms of Service and Privacy Notice accepted at registration (DPDP consent record). Null for organisations registered before it was kept" }
         terms_accepted_at: { type: string, format: date-time, nullable: true, description: "When the first administrator accepted them" }
         terms_accepted_by: { type: string, format: uuid, nullable: true, description: "The identity user who accepted them on the organisation's behalf" }
+        terms_version_current: { type: string, description: "The version in force now (EOS_TERMS_VERSION). On GET /organisation, GET /admin/organisations/{id} and POST /organisation/terms/accept" }
+        terms_current: { type: boolean, description: "terms_version equals terms_version_current. False after the terms change, and for organisations registered before versions were kept; an organisation administrator then accepts with POST /organisation/terms/accept. Same routes as terms_version_current" }
     OrganisationUpdate:
       type: object
       description: "Only timezone is implemented; name, logo_document_id and settings are refused with 400 until they are built"

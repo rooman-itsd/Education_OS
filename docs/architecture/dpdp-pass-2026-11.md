@@ -172,6 +172,14 @@ financial data (hr-payroll, fees-accounts concessions), children's data (below),
 
 **Still missing.**
 
+- Users the organisation creates (`POST /identity/users`) and students signing in see no notice and give no consent.
+  That is the institution's notice to give (section 1); the platform could show the institution's notice at first
+  sign-in (gap D16).
+- Changing the terms: nothing asked existing organisations to accept a new version (gap D17). #760: the
+  organisation read carries `terms_current` and `terms_version_current`; while it is false the admin console shows
+  a banner linking to `#/terms` with an Accept button, and `POST /organisation/terms/accept` (org-admin, not during
+  impersonation) records the version, time and user and publishes `tenancy.organisation.terms_accepted`. Sign-in
+  is not blocked. That event is not audited yet (platform/audit's list).
 - ~~Users the organisation creates (`POST /identity/users`) and students signing in see no notice and give no
   consent~~ (gap D16, **fixed in #756 and #762**, 30 November): every organisation user is shown the Privacy Notice
   in force at sign-in until they acknowledge it, and identity records the version, time and user per user
@@ -311,6 +319,8 @@ student data at scale; **Medium** and **Low** after launch. Owners are suggestio
 | D13 | The purge leaves documents' stored files | Medium (before enabling documents) | Himanshu | documents consumes `tenancy.organisation.purged` and deletes the organisation's objects |
 | D14 | `NOTIFICATION_HISTORY_RETENTION_DAYS` is not implemented | Medium | Himanshu | A notification prune job (bodies and addresses), as audit and event-bus have |
 | D15 | Invoices are purged, GST law needs them kept | Medium | Faizan | Legal-retention exception for `billing_invoice` (keep, detach from the organisation), decided by counsel |
+| D16 | No platform notice for created users, no consent withdrawal or nomination | Medium | Faizan | Institution notice shown at first sign-in with acceptance recorded per user; withdrawal and nomination by request until then |
+| D17 | Existing organisations are never asked to accept a new terms version | Low | Faizan | **Fixed, #760**: `terms_current` on the organisation read, an admin-console banner, `POST /organisation/terms/accept`. Follow-up: platform/audit to record `tenancy.organisation.terms_accepted` |
 | D16 | No platform notice for created users, no consent withdrawal or nomination | Medium | Faizan | **Fixed, #756 (identity) and #762 (web shell).** The Privacy Notice in force is shown at sign-in until acknowledged; version, time and user recorded per user, asked again on a new version. `POST /identity/me/data-requests` records withdrawal of consent, nomination, access, correction and erasure requests (`open`) for the organisation's admins, who list and close them with a note. A register, not an automatic action (erasure across modules is D9). Open: the institution's own notice in place of the platform's, and the admin screen for the register (API only today) |
 | D17 | Existing organisations are never asked to accept a new terms version | Low | Faizan | Compare `terms_version` with the current one at admin sign-in and ask again |
 | D18 | Public admissions routes take applicant data with no notice, consent or age check | High (before exposing them) | Praveen | Notice link, consent box, guardian consent for minors, recorded with the application |
