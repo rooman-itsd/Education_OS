@@ -17,14 +17,13 @@ import { signIn, standardPlan } from "./widgets";
  * A DOM check is not a screen-reader test: what this spec cannot see is listed in docs/team/accessibility.md.
  */
 
-let student: DashboardUser;
-let faculty: DashboardUser;
+const ROLES = ["student", "faculty", "teacher-trainee", "mentor-teacher", "practicum-coordinator"] as const;
+const users = {} as Record<(typeof ROLES)[number], DashboardUser>;
 
 test.beforeAll(async ({ request }) => {
   const admin = await organisationAdmin(request, { academyType: "engineering-college" });
   await standardPlan(request, admin.organisation.id);
-  student = await addUser(request, admin, "student");
-  faculty = await addUser(request, admin, "faculty");
+  for (const role of ROLES) users[role] = await addUser(request, admin, role);
 });
 
 /** Everything the checks read, collected in the page in one go. */
@@ -194,10 +193,42 @@ async function focusIndicators(page: Page, steps: number) {
   return { missing, reached: seen.size };
 }
 
-for (const who of ["student", "faculty"] as const) {
+/** The Privacy Notice a user meets on their first sign-in: a modal that holds focus until it is acknowledged. */
+async function acknowledgePrivacyNotice(page: Page) {
+  const accept = page.getByRole("button", { name: "I have read the Privacy Notice" });
+  // The acknowledgement is stored, so only a user's first sign-in meets it: wait for whichever of the two appears.
+  // The dashboard renders behind the notice, so the page is let settle before looking for it.
+  await expect(page.getByRole("region", { name: /dashboard/i })).toBeVisible({ timeout: 20_000 });
+  await page.waitForLoadState("networkidle");
+  if (await accept.isVisible()) await accept.click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
+test.describe("the Privacy Notice shown on first sign-in", () => {
+  test("is a named dialog that takes focus, keeps Tab inside it, ignores Escape and hands focus back once acknowledged", async ({ page }) => {
+    await signIn(page, users["teacher-trainee"]);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    await expect(dialog, "an accessible name").toHaveAccessibleName(/privacy notice/i);
+    await expect(page.getByRole("heading", { name: "Privacy Notice" })).toBeFocused();
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press("Tab");
+      const inside = await page.evaluate(() => Boolean(document.activeElement?.closest("[role=dialog]")));
+      expect(inside, `focus inside the dialog after Tab ${i + 1}`).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(dialog, "Escape does not dismiss a notice that must be read").toBeVisible();
+    await page.getByRole("button", { name: "I have read the Privacy Notice" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("region", { name: /dashboard/i })).toBeVisible();
+  });
+});
+
+for (const who of ROLES) {
   test.describe(`${who} dashboard`, () => {
     test.beforeEach(async ({ page }) => {
-      await signIn(page, who === "student" ? student : faculty);
+      await signIn(page, users[who]);
+      await acknowledgePrivacyNotice(page); // a user's first sign-in opens it as a modal; the dashboard is audited once it is read
       await expect(page.getByRole("region", { name: /dashboard/i })).toBeVisible();
       await page.waitForLoadState("networkidle");
     });
@@ -378,8 +409,8 @@ test.describe("language (English and Hindi)", () => {
     await expect(page.locator("html")).toHaveAttribute("lang", "hi");
     await page.reload();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("साइन इन करें"); // remembered
-    await page.getByLabel("ईमेल", { exact: true }).fill(student.email);
-    await page.getByLabel("पासवर्ड", { exact: true }).fill(student.password);
+    await page.getByLabel("ईमेल", { exact: true }).fill(users.student.email);
+    await page.getByLabel("पासवर्ड", { exact: true }).fill(users.student.password);
     await page.getByRole("button", { name: "साइन इन करें" }).click();
     await expect(page.getByRole("region", { name: /dashboard/i })).toBeVisible();
     // The rest of the app is not translated yet and stays in English: the fallback, not a blank.
