@@ -32,6 +32,10 @@ consumes_events:
   - enrolment-registration.course-registration.confirmed
   - enrolment-registration.course-registration.withdrawn
   - student-information.person.account-linked
+  - student-information.person.created
+  - student-information.person.status-changed
+  - workflow.request.approved
+  - workflow.request.rejected
   # Per-person erasure (DPDP, ADR-0009): anonymise one person's rows. Implemented in personal_data.py.
   - identity.user.erased
   - student-information.person.erased

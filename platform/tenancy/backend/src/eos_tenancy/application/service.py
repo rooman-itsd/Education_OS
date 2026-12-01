@@ -49,6 +49,19 @@ def terms_version() -> str:
     return (os.environ.get("EOS_TERMS_VERSION") or DEFAULT_TERMS_VERSION).strip()[:40]
 
 
+def terms_status(org: Organisation) -> dict:
+    """Whether the organisation has accepted the Terms of Service / Privacy Notice in force now (DPDP, gap D17).
+    False for an organisation that accepted an older version, or registered before the version was kept (null).
+    The admin screens ask an organisation administrator to accept again; sign-in is never blocked on it."""
+    current = terms_version()
+    return {"terms_version_current": current, "terms_current": org.terms_version == current}
+
+
+def organisation_view(org: Organisation, **extra) -> dict:
+    """The organisation as its own administrators and the super admin read it: the record plus terms_status."""
+    return {**org.to_dict(**extra), **terms_status(org)}
+
+
 class TenancyError(Exception):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
@@ -330,6 +343,15 @@ def organisation_name(db: Session, organisation_id: str) -> str | None:
     return org.name if org else None
 
 
+def active_organisation_ids(db: Session) -> list[str]:
+    """The ids of the organisations that can sign in (status `active`), for a platform service that may not import tenancy.
+    Published on the `eos.active_organisations` entry point; platform/scheduler seeds each one's default schedules from it."""
+    with platform_scope():
+        return list(
+            db.scalars(select(Organisation.id).where(Organisation.status == "active").order_by(Organisation.created_at))
+        )
+
+
 def organisation_timezone(db: Session, organisation_id: str) -> str | None:
     """The organisation's IANA time zone, or None when none is set. Published on the `eos.organisation_timezone` entry
     point (eos_core.organisation), so a process that is not the API (the event-bus relay running a scheduled job's
@@ -357,6 +379,44 @@ def organisation_id_for_slug(db: Session, slug: str) -> str | None:
     with platform_scope():
         org = db.scalar(select(Organisation).where(Organisation.slug == slug))
     return org.id if org else None
+
+
+def accept_terms(db: Session, organisation_id: str, *, user_id: str, version: str | None = None) -> Organisation:
+    """An organisation administrator accepts the Terms of Service / Privacy Notice version in force now, on the
+    organisation's behalf (DPDP, gap D17): the version, the time and the user are recorded on the organisation, as
+    at registration, and tenancy.organisation.terms_accepted keeps the change (with the version it replaces).
+
+    `version`, when given, is the version the administrator was shown; if the terms changed again in between it
+    is refused (409 terms_version_mismatch) rather than recording consent to a text they did not see. Accepting
+    the version already accepted changes nothing and publishes nothing."""
+    current = terms_version()
+    if version is not None and version.strip() != current:
+        raise TenancyError(
+            f"terms_version_mismatch: the version in force is {current}, not {version.strip()[:40]}; "
+            "reload the page and read the terms again",
+            409,
+        )
+    org = get_organisation(db, organisation_id)
+    if org.terms_version == current:
+        return org
+    with platform_scope():
+        previous = org.terms_version
+        org.terms_version, org.terms_accepted_at, org.terms_accepted_by = current, clock(), user_id
+        events.publish(
+            db,
+            "tenancy.organisation.terms_accepted",
+            org.id,
+            {
+                "organisation_id": org.id,
+                "terms_version": current,
+                "previous_version": previous,
+                "accepted_by": user_id,
+                "accepted_at": org.terms_accepted_at.isoformat(),
+            },
+            actor=user_id,
+        )
+        db.commit()
+    return org
 
 
 def get_organisation(db: Session, organisation_id: str) -> Organisation:

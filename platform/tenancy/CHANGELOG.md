@@ -21,6 +21,7 @@ All notable changes to this module. Follows Keep a Changelog, semver per module.
   carries the administrator as actor and a new `self_service` flag (false for a super admin's export). Files stay
   document references, as in the super admin's export. Migration `tenancy_0005` adds `last_self_export_at` to
   `tenancy_organisation`. Contract 0.5.0 (additive).
+- `active_organisation_ids` is published on the `eos.active_organisations` entry point (the ids of organisations with status `active`), for platform/scheduler's default schedules. Test: `test_organisation_timezone.py`.
 - The organisation's IANA time zone (decision D1): migration `tenancy_0004` adds `tenancy_organisation.timezone` (nullable, no default, no row
   changed). `PATCH /organisation` (permission `tenancy:organisation:manage`) sets or clears it with `{"timezone": "Asia/Kolkata"}`; any name
   that is not an IANA zone is a 400, and the contract's `name`, `logo_document_id` and `settings` are refused until they are built. It is
@@ -34,6 +35,14 @@ All notable changes to this module. Follows Keep a Changelog, semver per module.
   (`terms_accepted_by`, the first administrator). The three fields are on the organisation's responses and in its
   export; `tenancy.organisation.registered` carries `terms_version`. Migration `tenancy_0003` adds the columns
   (nullable: organisations registered before stay null). Contract 0.4.0 (additive).
+- A new terms version is accepted again (DPDP, gap D17). `GET /organisation` (and `GET /admin/organisations/{id}`)
+  now carry `terms_version_current` (the version in force, `EOS_TERMS_VERSION`) and `terms_current` (whether the
+  organisation's `terms_version` equals it; false for organisations registered before versions were kept).
+  `POST /organisation/terms/accept` (`tenancy:organisation:manage`, so org-admin) records the version, time and
+  user, as at registration, and publishes the new event `tenancy.organisation.terms_accepted` with the version it
+  replaces. An optional `terms_version` in the body must be the version in force (409 `terms_version_mismatch`),
+  accepting the current version again changes nothing, and an impersonation session cannot accept. Sign-in is not
+  blocked; the admin console shows a banner. Contract 0.6.0 (additive).
 - `POST /register/resend` (public): mails a new verification token to the registering address while the
   organisation is `pending_verification`, and makes earlier unused tokens stop working (#316 follow-up). The
   verification email's token is never stored, so a mail lost to an SMTP failure or a closed tab could not be

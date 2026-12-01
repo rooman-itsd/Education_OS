@@ -3,6 +3,14 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+
+## [0.2.0]
+- Per-person erasure and export (DPDP D8/D9, #148, ADR-0009): consumes `identity.user.erased` and
+  `student-information.person.erased`, anonymises names, remarks, correction reasons and audit detail, deletes `person_account`
+  rows, keeps attendance status and dates (exam eligibility); contributes to the per-person export on `eos.person_data`.
+  No migration, no API change.
+
+## [0.1.x]
 - Class generation (issues #325, #326; directions G, H, I): `POST /timetables/{id}/generate-classes` is served; publishing generates the classes (in a savepoint,
   so a missing time zone never undoes publication); the job `timetable-attendance.generate-classes` (every 15 minutes by default, bounded window)
   recovers what was missed; `close-expired-sessions` declares a five-minute default; both are registered through `application/jobs.py`. Class times are read in

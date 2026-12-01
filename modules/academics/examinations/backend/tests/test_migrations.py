@@ -33,9 +33,12 @@ def _upgraded():
     return cfg, create_engine(url)
 
 
-def test_the_chain_is_ex_0001_to_ex_0010_with_one_head():
+def test_the_chain_is_ex_0001_to_ex_0013_with_one_head():
     script = ScriptDirectory.from_config(_config("sqlite://"))
-    assert script.get_heads() == ["ex_0010"]
+    assert script.get_heads() == ["ex_0013"]
+    assert script.get_revision("ex_0013").down_revision == "ex_0012"
+    assert script.get_revision("ex_0012").down_revision == "ex_0011"
+    assert script.get_revision("ex_0011").down_revision == "ex_0010"
     assert script.get_revision("ex_0010").down_revision == "ex_0009"
     assert script.get_revision("ex_0009").down_revision == "ex_0008"
     assert script.get_revision("ex_0008").down_revision == "ex_0007"
@@ -234,6 +237,7 @@ def test_the_migration_creates_every_model_table_and_no_other():
         ("*_0008_result.py", "ex_0008", "TABLE"),
         ("*_0009_hall_ticket.py", "ex_0009", "TABLE"),
         ("*_0010_person_account.py", "ex_0010", "TABLE"),
+        ("*_0011_person_status.py", "ex_0011", "TABLE"),
     ):
         path = next((DB_DIR / "migrations" / "versions").glob(pattern))
         spec = util.spec_from_file_location(name, path)
@@ -245,7 +249,7 @@ def test_the_migration_creates_every_model_table_and_no_other():
 
 
 def test_every_model_table_is_prefixed_and_tenant_scoped():
-    assert len(TABLES) == 18
+    assert len(TABLES) == 19
     for table in TABLES:
         assert table.name.startswith(PREFIX), table.name
         assert "organisation_id" in table.columns, table.name
@@ -355,6 +359,7 @@ def test_ex_0003_downgrade_removes_only_its_two_indexes():
             f"{PREFIX}result",
             f"{PREFIX}hall_ticket",
             f"{PREFIX}person_account",
+            f"{PREFIX}person_status",
         }
         assert other_tables <= set(inspect(conn).get_table_names())
     assert before - after == DUTY_INDEXES and after <= before  # nothing else went, nothing came
@@ -492,6 +497,7 @@ def test_ex_0005_creates_only_the_candidate_table_with_the_approved_columns():
             f"{PREFIX}result",
             f"{PREFIX}hall_ticket",
             f"{PREFIX}person_account",
+            f"{PREFIX}person_status",
         } <= names  # nothing else went
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
@@ -610,6 +616,7 @@ def test_ex_0006_creates_only_the_mark_entry_table_with_the_prd_columns():
             f"{PREFIX}result",
             f"{PREFIX}hall_ticket",
             f"{PREFIX}person_account",
+            f"{PREFIX}person_status",
         } <= names
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
@@ -656,7 +663,13 @@ def test_ex_0007_creates_only_the_registration_ref_table_and_downgrades_cleanly(
         assert (
             REGISTRATION_REF not in names
             and {t.name for t in TABLES}
-            - {REGISTRATION_REF, f"{PREFIX}result", f"{PREFIX}hall_ticket", f"{PREFIX}person_account"}
+            - {
+                REGISTRATION_REF,
+                f"{PREFIX}result",
+                f"{PREFIX}hall_ticket",
+                f"{PREFIX}person_account",
+                f"{PREFIX}person_status",
+            }
             <= names
         )
     command.upgrade(cfg, "head")
@@ -705,13 +718,16 @@ def test_ex_0008_creates_only_the_result_table_and_downgrades_cleanly():
             f"ix_{RESULT}_organisation_id",
             f"ix_{RESULT}_cycle",
             f"ix_{RESULT}_student",
+            f"ix_{RESULT}_approval_set_id",  # ex_0012
         }
     command.downgrade(cfg, "ex_0007")
     with engine.connect() as conn:
         names = set(inspect(conn).get_table_names())
         assert (
             RESULT not in names
-            and {t.name for t in TABLES} - {RESULT, f"{PREFIX}hall_ticket", f"{PREFIX}person_account"} <= names
+            and {t.name for t in TABLES}
+            - {RESULT, f"{PREFIX}hall_ticket", f"{PREFIX}person_account", f"{PREFIX}person_status"}
+            <= names
         )  # only its own table went
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
@@ -755,7 +771,8 @@ def test_ex_0009_creates_only_the_hall_ticket_table_and_downgrades_cleanly():
     with engine.connect() as conn:
         names = set(inspect(conn).get_table_names())
         assert (
-            HALL_TICKET not in names and {t.name for t in TABLES} - {HALL_TICKET, f"{PREFIX}person_account"} <= names
+            HALL_TICKET not in names
+            and {t.name for t in TABLES} - {HALL_TICKET, f"{PREFIX}person_account", f"{PREFIX}person_status"} <= names
         )  # only its own tables went
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
@@ -782,7 +799,79 @@ def test_ex_0010_creates_only_the_person_account_table_and_downgrades_cleanly():
     command.downgrade(cfg, "ex_0009")
     with engine.connect() as conn:
         names = set(inspect(conn).get_table_names())
-        assert PERSON_ACCOUNT not in names and {t.name for t in TABLES} - {PERSON_ACCOUNT} <= names
+        assert (
+            PERSON_ACCOUNT not in names
+            and {t.name for t in TABLES} - {PERSON_ACCOUNT, f"{PREFIX}person_status"} <= names
+        )
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
         assert PERSON_ACCOUNT in inspect(conn).get_table_names()
+
+
+# ------------------------------------------------------------------------------------------ ex_0011: person status
+
+PERSON_STATUS = f"{PREFIX}person_status"
+
+
+def test_ex_0011_creates_only_the_person_status_table_and_downgrades_cleanly():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, PERSON_STATUS)
+        assert {n for n, c in columns.items() if not c["nullable"]} == {
+            "id",
+            "created_at",
+            "person_id",
+            "status",
+            "status_as_of",
+        }
+        inspector = inspect(conn)
+        assert not inspector.get_foreign_keys(PERSON_STATUS)  # a read model of another module's rows
+        uniques = {u["name"]: u["column_names"] for u in inspector.get_unique_constraints(PERSON_STATUS)}
+        assert uniques == {"uq_examinations_person_status": ["organisation_id", "person_id"]}
+    command.downgrade(cfg, "ex_0010")
+    with engine.connect() as conn:
+        names = set(inspect(conn).get_table_names())
+        assert PERSON_STATUS not in names and {t.name for t in TABLES} - {PERSON_STATUS} <= names
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert PERSON_STATUS in inspect(conn).get_table_names()
+
+
+# ------------------------------------------------------------------------------------------ ex_0012: result approval request
+
+
+def test_ex_0012_adds_only_two_nullable_columns_and_an_index_and_changes_no_row():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, RESULT)
+        assert columns["approval_set_id"]["nullable"] and columns["approval_request_id"]["nullable"]
+        assert f"ix_{RESULT}_approval_set_id" in {i["name"] for i in inspect(conn).get_indexes(RESULT)}
+    command.downgrade(cfg, "ex_0011")
+    with engine.connect() as conn:
+        columns = _columns(conn, RESULT)
+        assert "approval_set_id" not in columns and "approval_request_id" not in columns
+        assert "grade" in columns  # nothing else went
+        assert RESULT in inspect(conn).get_table_names()
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert "approval_set_id" in _columns(conn, RESULT)
+
+
+# ------------------------------------------------------------------------------------------ ex_0013: moderation completed
+
+PAPER = f"{PREFIX}exam_paper"
+
+
+def test_ex_0013_adds_only_two_nullable_columns_and_changes_no_row():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, PAPER)
+        assert columns["moderation_completed_at"]["nullable"] and columns["moderation_completed_by"]["nullable"]
+    command.downgrade(cfg, "ex_0012")
+    with engine.connect() as conn:
+        columns = _columns(conn, PAPER)
+        assert "moderation_completed_at" not in columns and "moderation_completed_by" not in columns
+        assert "status" in columns and PAPER in inspect(conn).get_table_names()  # nothing else went
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert "moderation_completed_at" in _columns(conn, PAPER)

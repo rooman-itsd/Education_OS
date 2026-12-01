@@ -54,6 +54,36 @@ if eos_core is not None:
         monkeypatch.setattr(service, "clock", lambda: NOW)
         return NOW
 
+    class FakeWorkflow:
+        """Stands in for platform/workflow behind `eos_core.workflow.hooks.submit` (apps/backend wires the real one). It records
+        every submission and answers like the real hook: {"id", "status", "current_step_order", "created"}. `refuse` makes the
+        next submissions fail the way workflow does (a WorkflowRefusedError or WorkflowUnavailableError)."""
+
+        def __init__(self) -> None:
+            self.calls: list[dict] = []
+            self.refuse: Exception | None = None
+
+        def submit(self, db, organisation_id, **kwargs):
+            if self.refuse is not None:
+                raise self.refuse
+            call = {"organisation_id": organisation_id, "request_id": uid(), **kwargs}
+            self.calls.append(call)
+            return {"id": call["request_id"], "status": "pending", "current_step_order": 1, "created": True}
+
+        def call(self, request_id: str | None = None) -> dict:
+            if request_id is None:
+                return self.calls[-1]
+            return next(c for c in self.calls if c["request_id"] == request_id)
+
+    @pytest.fixture(autouse=True)
+    def workflow(monkeypatch):
+        """The workflow hook for every test: a recording fake, restored afterwards."""
+        from eos_core import workflow as core_workflow
+
+        fake = FakeWorkflow()
+        monkeypatch.setattr(core_workflow.hooks, "submit", fake.submit, raising=False)
+        return fake
+
     class Org:
         """One organisation with a helper to mint users holding roles."""
 

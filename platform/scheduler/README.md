@@ -67,12 +67,29 @@ A handler that raises is retried by the relay; one that never reports is failed 
 | `python -m eos_scheduler` (no Redis) and `arq eos_scheduler.worker.WorkerSettings` | the loop runs in tests; the arq worker is wired but has not run against Redis |
 | The whole path through the host: tick → relay → owning module → report → relay → run closed | `apps/backend/tests/test_scheduled_job_chain.py`, also on PostgreSQL as `eos_app` |
 
+## Default schedules for organisation-scoped jobs
+
+A job that runs once per organisation and ships a `default_cron` (timetable-attendance: `*/15 * * * *` class generation, `*/5 * * * *` session
+closure) gets a schedule **per organisation**, once, without anyone creating it:
+
+- **Existing organisations:** at start-up the scheduler lists the active organisations from the `eos.active_organisations` entry point
+  (tenancy publishes it; the scheduler may not import tenancy) and seeds each one's defaults (`Ticker.seed_organisation_defaults`).
+- **New organisations:** the scheduler consumes `tenancy.organisation.activated` and seeds that organisation.
+- **Idempotent:** "seeded" is recorded in `scheduler_seeded_organisation_default` (job, organisation; migration `scheduler_0003`) before the
+  schedule is made, so concurrent seeders create one, a default an organisation deleted does not come back, and an operator's own schedule for the
+  job is kept. A job must be organisation-scoped, idempotent and have a `default_cron` to be seeded.
+- **Time zone:** the schedule takes the organisation's IANA zone (`eos_core.organisation`), or UTC when it has none. The cadences above are every few
+  minutes, which no zone changes; a job with a wall-clock cadence ("every day at 02:00") should not be seeded until an organisation without a zone is handled.
+- A schedule keeps the zone it was created with; changing the organisation's zone later does not move it.
+
 ## What this release does NOT do
 
-1. **No module declares a job yet.** `billing.expire-trials` and the trial reminders need billing's declaration
-   and handler (billing's code). Until then the scheduler has nothing to fire.
-2. **Nothing runs the loop in a deployment yet.** `python -m eos_scheduler`, or the arq worker once Redis is in
-   the stack, needs a service in `infra/`; so does the event-bus relay that carries the jobs.
+1. **Modules that declare jobs:** billing, audit, notification, workflow, integration-hub and timetable-attendance (class
+   generation and session closure). A module's job only runs once a schedule exists for it.
+2. **Whether the loop runs in a deployment is a deployment fact this repository cannot show.** `infra/docker/docker-compose.api.yml`
+   defines the `scheduler` and `relay` services (`python -m eos_scheduler`, `python -m eos_event_bus`), and
+   `apps/backend/tests/test_scheduled_job_chain.py` proves the path in code (tick, relay, owning module, report, run closed). Whether those
+   containers are up on a given host needs someone with access to look at it.
 3. **No audit record** of creating, changing or running a schedule: `platform/audit` is not built yet, so these
    are recorded on the `eos.scheduler.audit` log.
 4. **`scheduler.run.skipped` is raised for overlap only.** Missed windows beyond the catch-up horizon, or with

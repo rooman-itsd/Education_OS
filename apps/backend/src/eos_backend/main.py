@@ -45,6 +45,8 @@ async def lifespan(app: FastAPI):
     identity.hooks.status = tenancy.organisation_status
     identity.hooks.id_for_slug = tenancy.organisation_id_for_slug
     identity.hooks.user_limit = billing.user_limit
+    # the Privacy Notice version users acknowledge is the one registration records (DPDP gap D16): one source
+    identity.hooks.notice_version = tenancy.terms_version
     # eos_core verifies a Keycloak realm token (ADR-0006); identity owns the mapping to a user
     oidc.hooks.resolve_claims = identity.resolve_oidc_claims
     # A module submits a record for approval through eos_core.workflow.submit without importing workflow (rule 1).

@@ -71,6 +71,10 @@ class Reject(BaseModel):
     reason: str = ""
 
 
+class TermsAcceptance(BaseModel):
+    terms_version: str | None = Field(default=None, max_length=40)
+
+
 class Impersonate(BaseModel):
     user_id: str
     reason: str
@@ -136,9 +140,28 @@ def organisation(
     p: Principal = Depends(require("tenancy:organisation:read", organisation=True)), db: Session = Depends(get_db)
 ):
     try:
-        return service.get_organisation(db, p.organisation_id).to_dict()
+        return service.organisation_view(service.get_organisation(db, p.organisation_id))
     except TenancyError as e:
         raise _err(e) from e
+
+
+@router.post("/organisation/terms/accept")
+def accept_terms(
+    body: TermsAcceptance | None = None,
+    p: Principal = Depends(require("tenancy:organisation:manage", organisation=True)),
+    db: Session = Depends(get_db),
+):
+    """An organisation administrator accepts the Terms of Service / Privacy Notice version in force now, on the
+    organisation's behalf. Not during impersonation: a super admin cannot consent for an organisation."""
+    if p.impersonated_by:
+        raise HTTPException(403, "the terms cannot be accepted during an impersonation session")
+    try:
+        org = service.accept_terms(
+            db, p.organisation_id, user_id=p.user_id, version=body.terms_version if body else None
+        )
+    except TenancyError as e:
+        raise _err(e) from e
+    return service.organisation_view(org)
 
 
 class OrganisationPatch(BaseModel):
@@ -267,7 +290,7 @@ def admin_get(
 ):
     try:
         org = service.get_organisation(db, org_id)
-        return {**org.to_dict(), "entitlement": service.entitlement(db, org_id)}
+        return service.organisation_view(org, entitlement=service.entitlement(db, org_id))
     except TenancyError as e:
         raise _err(e) from e
 

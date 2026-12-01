@@ -39,6 +39,17 @@ The three Super Admin widgets read `GET /admin/organisations` and count in the b
 approving happens on the super admin screens (#95). The list looks up each organisation's subscription, so once
 there are hundreds of organisations a counting endpoint should replace the full list.
 
+## Terms of Service versions (DPDP)
+The organisation records the Terms of Service / Privacy Notice version its administrator accepted
+(`terms_version`, `terms_accepted_at`, `terms_accepted_by`; first at registration). The version in force is
+`EOS_TERMS_VERSION` (default `DEFAULT_TERMS_VERSION` in `service.py`, equal to `LEGAL_VERSION` in the public
+site's `legal.ts`). `GET /organisation` says whether they match (`terms_current`, `terms_version_current`); when
+they do not, the admin console (`apps/frontend/src/admin`) shows a banner linking to `/#/terms` with an Accept
+button, which calls `POST /organisation/terms/accept` (`tenancy:organisation:manage`). That records the new
+version, time and user and publishes `tenancy.organisation.terms_accepted`. Sign-in is never blocked on it; an
+impersonation session cannot accept. To change the terms: update `legal.ts` and `LEGAL_VERSION`, then
+`DEFAULT_TERMS_VERSION` (or set `EOS_TERMS_VERSION` on the server).
+
 ## Export and deletion (DPDP)
 Both are super admin operations under `/admin/organisations/{id}`, keys `platform:organisation:export` and
 `platform:organisation:delete`, and every step leaves an outbox event (`tenancy.organisation.exported`,

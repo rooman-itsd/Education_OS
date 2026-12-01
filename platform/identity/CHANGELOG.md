@@ -3,6 +3,17 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Privacy Notice acknowledgement and data requests (DPDP gap D16 of the November 2026 pass, #148). API 0.3.0,
+  additive: `GET /me/notice` and `POST /me/notice/acknowledge` record, per user, the version, time and user of the
+  notice in force (idempotent per version; a new version asks again; a stale version is `409
+  notice_version_changed`); `POST`/`GET /me/data-requests` file and list one's own requests (withdraw consent,
+  nominate, access, correction, erasure, other) with status `open`; `GET /data-requests` and
+  `POST /data-requests/{id}/close` let the organisation's admins list and close them with a note (`409
+  already_closed`). The version comes from the new `hooks.notice_version`, wired by apps/backend to tenancy's
+  `terms_version`. New tables `identity_notice_acknowledgement` and `identity_data_request` (organisation_id, RLS;
+  migration `identity_0003`). New keys `identity:self:privacy` (granted to `member`), `identity:data-request:read`
+  and `:manage` (`org-admin`); events `identity.notice.acknowledged`, `identity.data_request.submitted` and
+  `.closed` (ids only), audited. Erasing a user clears the details of their requests.
 - Users can be corrected, disabled, enabled and erased (DPDP s.12 correction and erasure, offboarding; gap D10 of the
   November 2026 DPDP pass, #148). API 0.2.0, additive: `PATCH /users/{user_id}` (name, email, roles, with the role
   rules of `POST /users` and the plan's `users` limit for a learner made staff), `POST /users/{user_id}/disable` and

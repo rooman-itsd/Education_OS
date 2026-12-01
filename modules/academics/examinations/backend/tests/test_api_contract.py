@@ -77,10 +77,10 @@ IMPLEMENTED = {
     "enterMarks": ("put", "/papers/{exam_paper_id}/marks"),
     "submitMarks": ("post", "/papers/{exam_paper_id}/marks/submit"),
     "moderateMarks": ("post", "/papers/{exam_paper_id}/moderation"),
+    "completeModeration": ("post", "/papers/{exam_paper_id}/moderation/complete"),
     "lockMarks": ("post", "/papers/{exam_paper_id}/lock"),
     "computeResults": ("post", "/exam-cycles/{exam_cycle_id}/results/compute"),
-    "approveResultsDepartment": ("post", "/exam-cycles/{exam_cycle_id}/results/approve-department"),
-    "approveResults": ("post", "/exam-cycles/{exam_cycle_id}/results/approve"),
+    "submitResultsForApproval": ("post", "/exam-cycles/{exam_cycle_id}/results/submit-for-approval"),
     "publishResults": ("post", "/exam-cycles/{exam_cycle_id}/results/publish"),
     "listResults": ("get", "/results"),
     "listMyResults": ("get", "/me/results"),
@@ -101,7 +101,7 @@ WIDENED = {  # the contract's descriptions: write-all widens write-department
 }
 WRITE_ALL = "examinations:assessment-scheme:write-all"
 # the marks operations that declare a 403; lockMarks declares none, but is refused for a missing key like the others (a gap)
-MARKS_OPERATIONS = {"openMarksEntry", "listMarks", "enterMarks", "submitMarks", "moderateMarks"}
+MARKS_OPERATIONS = {"openMarksEntry", "listMarks", "enterMarks", "submitMarks", "moderateMarks", "completeModeration"}
 PAPER_READ_OPERATIONS = {
     "listExamPapers",
     "getExamPaper",
@@ -109,9 +109,8 @@ PAPER_READ_OPERATIONS = {
     "listCandidates",
     "determineEligibility",
     "overrideCandidateEligibility",
-    "approveResultsDepartment",
-    "approveResults",
     "listResults",
+    "submitResultsForApproval",
 }  # declare a 403 (D6; the schedule is the caller own; the candidates are the controller's)
 DUTY_READ_ALL = "examinations:duty:read-all"
 # The wider key an operation also accepts (the contract's descriptions name it): the route's keys are x-permission plus it.
@@ -120,7 +119,6 @@ WIDENING = {
     "replaceAssessmentScheme": WRITE_ALL,
     "activateAssessmentScheme": WRITE_ALL,
     "listExamDuties": DUTY_READ_ALL,
-    "approveResultsDepartment": "examinations:result:approve-all",
     "listResults": "examinations:result:read-all",
     "getResultsSummaryReport": "examinations:report:read-all",
 }
