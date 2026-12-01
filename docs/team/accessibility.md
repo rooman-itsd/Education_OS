@@ -39,3 +39,12 @@ The checks are tested themselves ("the checks themselves" in the spec): a page w
 - Hindi: the interface strings are present, but no native Hindi reviewer has checked them. Hindi must not be called complete
   until they have.
 - The live site: these checks run against a locally started stack, not the deployed application.
+
+## Pending, and not decided yet
+
+| Item | Status |
+|---|---|
+| Screen-reader testing (NVDA, JAWS, VoiceOver, TalkBack) | Pending. The DOM assertions above are not equivalent to a test with a screen reader, and no screen-reader session has been run. |
+| Native Hindi review of the interface strings | Pending. English and Hindi are the supported languages; Hindi is not to be called complete until a native reviewer has checked it. |
+| A regional language beyond Hindi | Deferred by decision of 1 Dec 2026. Hindi stays the only non-English language: no further language, no empty dictionary in the language switcher, and the localisation code stays in `apps/frontend/src/i18n` (not moved to `packages/ui-kit`). Whether and which regional language to add is a future product decision, to be made after native-language review exists. |
+| Live-site checks of each role | Pending. These checks ran against a locally started stack. |
