@@ -20,6 +20,9 @@ Run on the dashboards of five roles: `student`, `faculty`, `teacher-trainee`, `m
 | Sign-in and organisation sign-up: labelled fields, announced errors, keyboard-only use, reflow | 3.3.1, 3.3.2 | as above |
 | The Hindi sign-in screen passes the structure, name, contrast and reflow checks | 3.1.1 | as above |
 
+The teacher-trainee, mentor-teacher and practicum-coordinator dashboards are audited twice: empty, as a new organisation's user meets them, and
+populated (a placement with verified hours, a portfolio item, an assessment) for structure, names, keyboard focus, contrast and the two reflow widths.
+
 The dashboards are audited after the Privacy Notice is acknowledged. A user meets it on their first sign-in only, and while it is
 open it correctly holds keyboard focus, so a keyboard check taken behind it would test the dialog, not the dashboard.
 
@@ -30,8 +33,8 @@ The checks are tested themselves ("the checks themselves" in the spec): a page w
 - Screen-reader behaviour (NVDA, JAWS, VoiceOver, TalkBack): reading order, live-region announcements, widget semantics.
   No screen-reader test has been run.
 - Text over images and gradients (contrast cannot be judged from the DOM).
-- Dashboards other than the five above, and any state the checks do not reach (error, loading and permission-denied states of
-  individual widgets, dialogs other than the Privacy Notice).
+- Dashboards other than the five above, and states the checks do not reach: populated student and faculty dashboards, the error and
+  permission-denied states of individual widgets (their texts are unit-tested, not audited here), dialogs other than the Privacy Notice.
 - Pointer target size (2.5.8), motion and animation, text spacing (1.4.12), and colour as the only means of conveying information.
 - Hindi: the interface strings are present, but no native Hindi reviewer has checked them. Hindi must not be called complete
   until they have.
