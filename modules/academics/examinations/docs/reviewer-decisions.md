@@ -434,3 +434,9 @@ This replaces the module-owned approval stages of section 17 (D4). There is no c
 | Report | `results-pending`: a paper in `moderation` with no completion is `moderation`; once completed it is `awaiting_lock` (the stage the contract already listed and the widget already shows as "Awaiting lock", which was always "none" before) | none |
 | Standard fields | Every result body (`GET /results`, `GET /me/results`, a revision) carries `marks_obtained` (final marks of the components sat), `maximum_marks` (all components), `percentage` (= `weighted_percent`), `grade`, `passed` and the new `outcome`, `status`, `exam_cycle_id` and `exam_cycle_name`, `revision` (= `version`) and `published_at`, all from one function (`domain/results.py: standard_fields`), so APIs cannot drift apart. The results-summary report and widget are a separate aggregate and are unchanged | none |
 | History | Revisions keep every earlier version as `superseded` with its audit trail; nothing here rewrites a result | none |
+## 23. Session facts for the schedule widget (issue #325)
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Course facts | A session's papers carry `course_code` and `course_title` from the offering read model, as papers do; a paper whose offering has no row omits them (nothing is made up). `department_id` is not part of a session's paper | none |
+| `candidate_count` | The distinct students who are candidates of the session's papers and **not** `ineligible` (a `pending` candidate may still sit). Previously always 0. Whether a withheld hall ticket should reduce it is not decided | Praveen |

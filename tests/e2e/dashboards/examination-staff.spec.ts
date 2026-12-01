@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { organisationWithUser, type DashboardUser } from "./organisation";
+import { COURSE, STUDENTS, VENUE, get, post, seedTeaching, type TeachingData } from "./faculty-data";
+import { addUser, organisationAdmin, organisationWithUser, type DashboardUser, type OrganisationAdmin } from "./organisation";
+import { standardPlan } from "./widgets";
 
 /**
  * Examination Staff dashboard (issue #5; layout platform/identity/config/dashboards/examination-staff.yaml).
@@ -84,29 +86,100 @@ test.describe("examination widgets", () => {
   });
 });
 
-// Backend-dependent: these need the examinations API (Shivani) to create the data through, so nothing
-// here is faked. Each lists what to create and what the widget must then show.
+// Data journeys: everything is created through the real APIs (seedTeaching: term, course, offering, registered students, an exam
+// cycle with one paper and a session; then the steps below), signed in as a real examination-staff user. Nothing is faked.
+const EX = "/api/v1/examinations";
+
 test.describe("with examinations data", () => {
-  test.fixme("examinations.schedule lists the upcoming sessions", async () => {
-    // Create an exam cycle, a paper for a course offering and a scheduled session tomorrow
-    // (POST /exam-cycles, /papers, /sessions) with venue, candidates and fewer invigilators than required.
-    // Expect: the session's date and time, "<course code> · <course title>", the venue, the candidate count,
-    // and the invigilator count marked short (e.g. "3/4 · short").
+  let admin: OrganisationAdmin;
+  let staff: DashboardUser;
+  let data: TeachingData;
+  let cycleId: string;
+
+  test.beforeAll(async ({ request }) => {
+    test.setTimeout(240_000);
+    admin = await organisationAdmin(request, { academyType: "engineering-college" });
+    await standardPlan(request, admin.organisation.id);
+    const faculty = await addUser(request, admin, "faculty");
+    data = await seedTeaching(request, admin, faculty);
+    staff = await addUser(request, admin, "examination-staff", "exam-journey");
+    const cycles = await get<{ items: { id: string }[] }>(request, staff, `${EX}/exam-cycles`);
+    cycleId = cycles.items[0]!.id;
+    // The offering's course code and title reach examinations through an event; wait until the paper carries them.
+    await expect
+      .poll(async () => (await get<{ course_code?: string }>(request, staff, `${EX}/papers/${data.paper.id}`)).course_code, { timeout: 60_000 })
+      .toBe(COURSE.code);
   });
 
-  test.fixme("examinations.schedule says there are no upcoming sessions", async () => {
-    // With no scheduled sessions from today on, expect "No upcoming exam sessions."
+  test("examinations.schedule lists the upcoming session with its paper, venue, candidates and invigilators", async ({ page }) => {
+    await signIn(page, staff);
+    const panel = widget(page, "Exam schedule");
+    await expect(panel.getByText(`${COURSE.code} · ${COURSE.title}`)).toBeVisible();
+    await expect(panel.getByText(VENUE)).toBeVisible();
+    // the faculty member holds the one invigilation duty the session asks for, so it is not short
+    await expect(panel.locator("dt", { hasText: "Invigilators" }).locator("xpath=following-sibling::dd")).toHaveText("1/1");
+    await expect(panel.getByText("short")).toHaveCount(0);
+    await expect(panel.getByText("No upcoming exam sessions.")).toHaveCount(0);
   });
 
-  test.fixme("examinations.hall-tickets-issued shows the counts for the active cycle", async () => {
-    // Run eligibility and issue hall tickets for a scheduled cycle, then withhold one with a reason
-    // (POST /exam-cycles/{id}/eligibility-runs, /exam-cycles/{id}/hall-tickets, /hall-tickets/{id}/withhold).
-    // Expect: eligible, issued, not issued, withheld and revoked counts, and the withheld reason with its count.
+  test("examinations.hall-tickets-issued shows the counts and the withheld reason for the cycle", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    await post(request, staff, `${EX}/exam-cycles/${cycleId}/status`, { status: "scheduled" });
+    // candidates come from the registrations the enrolment events delivered; the eligibility inputs without a source are
+    // a manual review, so the controller sets both eligible (a mandatory reason), as the product does today
+    await expect
+      .poll(async () => {
+        await post(request, staff, `${EX}/exam-cycles/${cycleId}/eligibility-runs`);
+        return (await get<{ total: number }>(request, staff, `${EX}/candidates?exam_cycle_id=${cycleId}`)).total;
+      }, { timeout: 90_000 })
+      .toBe(STUDENTS.length);
+    const candidates = await get<{ items: { id: string }[] }>(request, staff, `${EX}/candidates?exam_cycle_id=${cycleId}`);
+    for (const c of candidates.items) {
+      const r = await request.patch(`${EX}/candidates/${c.id}`, {
+        headers: { Authorization: `Bearer ${staff.token}` },
+        data: { eligibility_status: "eligible", reason: "attendance verified by the controller" },
+      });
+      expect(r.status(), await r.text()).toBe(200);
+    }
+    await post(request, staff, `${EX}/exam-cycles/${cycleId}/hall-tickets`);
+    const tickets = await get<{ items: { id: string }[] }>(request, staff, `${EX}/hall-tickets?exam_cycle_id=${cycleId}`);
+    expect(tickets.items).toHaveLength(STUDENTS.length);
+    await post(request, staff, `${EX}/hall-tickets/${tickets.items[0]!.id}/withhold`, { reason: "Library dues outstanding" });
+
+    await signIn(page, staff);
+    const panel = widget(page, "Hall tickets issued");
+    const count = (label: string) => panel.locator("dt", { hasText: new RegExp(`^${label}$`) }).locator("xpath=following-sibling::dd");
+    await expect(count("Eligible")).toHaveText("2");
+    await expect(count("Issued")).toHaveText("1");
+    await expect(count("Not issued")).toHaveText("0");
+    await expect(count("Withheld")).toHaveText("1");
+    await expect(count("Revoked")).toHaveText("0");
+    await expect(panel.getByRole("list", { name: "Withheld reasons" })).toContainText("Library dues outstanding");
   });
 
-  test.fixme("examinations.results-pending shows papers by stage", async () => {
-    // Move a cycle to evaluation with papers in marks entry and moderation.
-    // Expect: the six stages in order, counts on marks entry and moderation, "none" on the rest.
+  test("examinations.results-pending shows the paper in the stage it has reached", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    await post(request, staff, `${EX}/exam-cycles/${cycleId}/status`, { status: "in_progress" });
+    await post(request, staff, `${EX}/exam-cycles/${cycleId}/status`, { status: "evaluation" });
+    await post(request, staff, `${EX}/papers/${data.paper.id}/marks-entry`);
+
+    await signIn(page, staff);
+    const panel = widget(page, "Results pending");
+    const stage = (label: string) => panel.locator("li", { has: page.locator(".eos-exam__stage-label", { hasText: new RegExp(`^${label}$`) }) });
+    await expect(stage("Marks entry")).toContainText("1");
+    await expect(stage("Marks entry")).toContainText("paper");
+    for (const other of ["Moderation", "Awaiting lock", "Awaiting computation", "Awaiting approval", "Awaiting publication"]) {
+      await expect(stage(other)).toContainText("none");
+    }
+  });
+
+  test("another organisation's examination staff see none of it", async ({ page }) => {
+    // `user` belongs to a different organisation with no examinations data at all (set up in beforeAll above)
+    test.skip(!backendLive, "needs the examinations backend");
+    await signIn(page, user);
+    await expect(widget(page, "Exam schedule").getByText("No upcoming exam sessions.")).toBeVisible();
+    await expect(widget(page, "Hall tickets issued").getByText("No exam cycle is scheduled or in progress.")).toBeVisible();
+    await expect(widget(page, "Exam schedule").getByText(COURSE.code)).toHaveCount(0);
   });
 });
 
