@@ -243,7 +243,8 @@ test.describe("with sports data", () => {
       athlete_id: athlete.id,
       metric_id: metric.id,
       value: 11.6,
-      recorded_at: `${dayFromNow(0)}T09:00:00Z`,
+      // a moment just past, never a fixed time of day: "today at 09:00Z" is in the future (400 in_future) for any run before 09:00 UTC
+      recorded_at: new Date(Date.now() - 5 * 60_000).toISOString(),
       context: "trial",
     });
     await signIn(page, user);
