@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: identity API
-  version: 0.2.0
+  version: 0.3.0
   description: "SSO (SAML / OAuth2 / OIDC), RBAC with fine-grained permissions, MFA, session management."
 servers:
   - url: /api/v1/identity
@@ -153,8 +153,155 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PlanLimitReached" }
+  /me/notice:
+    get:
+      summary: The Privacy Notice version in force and whether the caller has acknowledged it (identity:self:privacy).
+      description: >-
+        DPDP gap D16. The version is the one organisation registration records (platform/tenancy's
+        `terms_version()`: `EOS_TERMS_VERSION`, else `DEFAULT_TERMS_VERSION`, which equals the public site's
+        `LEGAL_VERSION`); identity reads it through `hooks.notice_version`, which apps/backend wires, and keeps no copy.
+        `version` is null when no notice is configured (identity installed without tenancy): nothing to acknowledge.
+        An acknowledgement of an older version does not count: when the notice changes, every user is asked again.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NoticeStatus" }
+        "403": { description: The caller belongs to no organisation (a super admin). }
+  /me/notice/acknowledge:
+    post:
+      summary: Record that the caller has read the Privacy Notice (identity:self:privacy).
+      description: >-
+        Records the version, the time and the user. Idempotent per version: acknowledging the same version again
+        changes nothing and answers the first acknowledgement's time. Publishes identity.notice.acknowledged the
+        first time only.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcknowledgeNotice" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NoticeStatus" }
+        "403": { description: The caller belongs to no organisation. }
+        "409":
+          description: >-
+            `notice_version_changed`: the version sent is not the one in force (the page showed an older notice, or
+            none is configured). Read GET /me/notice again.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PrivacyConflict" }
+  /me/data-requests:
+    get:
+      summary: The caller's own data requests, newest first (identity:self:privacy).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/DataRequest" } }
+    post:
+      summary: File a data request with the organisation (identity:self:privacy); DPDP s.6(4), s.11 to s.14.
+      description: >-
+        Withdrawal of consent, nomination, access, correction, erasure or another request about one's personal data,
+        recorded with status `open` for the organisation's Grievance Officer and admins (GET /data-requests). A
+        register, not an action: nothing is erased or changed until the organisation acts and closes it. A
+        nomination needs `details` (who is nominated and how to reach them). Publishes identity.data_request.submitted
+        with ids and the type only.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateDataRequest" }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataRequest" }
+        "403": { description: The caller belongs to no organisation. }
+        "422": { description: An unknown type, details too long, or a nomination without details. }
+  /data-requests:
+    get:
+      summary: Own organisation's data requests, newest first (identity:data-request:read).
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [open, closed] } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/DataRequest" } }
+  /data-requests/{request_id}/close:
+    parameters:
+      - { name: request_id, in: path, required: true, schema: { type: string, maxLength: 36 } }
+    post:
+      summary: Close a data request of own organisation with a note on what was done (identity:data-request:manage).
+      description: Publishes identity.data_request.closed with ids and the type only; the note stays in identity.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CloseDataRequest" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataRequest" }
+        "404": { description: No such request in own organisation. }
+        "409":
+          description: "`already_closed`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PrivacyConflict" }
 components:
   schemas:
+    NoticeStatus:
+      type: object
+      required: [version, acknowledged, acknowledged_at]
+      properties:
+        version: { type: [string, "null"], examples: ["2026-11-20"], description: The Privacy Notice version in force. }
+        acknowledged: { type: boolean, description: Whether the caller has acknowledged this version. }
+        acknowledged_at: { type: [string, "null"], format: date-time }
+    AcknowledgeNotice:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: { type: string, minLength: 1, maxLength: 40, description: The version the page showed. }
+    CreateDataRequest:
+      type: object
+      required: [type]
+      additionalProperties: false
+      properties:
+        type: { $ref: "#/components/schemas/DataRequestType" }
+        details: { type: string, maxLength: 2000, default: "" }
+    CloseDataRequest:
+      type: object
+      required: [note]
+      additionalProperties: false
+      properties:
+        note: { type: string, minLength: 1, maxLength: 2000 }
+    DataRequestType:
+      type: string
+      enum: [withdraw_consent, nominate, access, correction, erasure, other]
+    DataRequest:
+      type: object
+      required: [id, organisation_id, user_id, type, details, status, created_at]
+      properties:
+        id: { type: string }
+        organisation_id: { type: string }
+        user_id: { type: string, description: Who filed it. }
+        requester: { type: object, description: "GET /data-requests only: the filer's id, name and email." }
+        type: { $ref: "#/components/schemas/DataRequestType" }
+        details: { type: string }
+        status: { type: string, enum: [open, closed] }
+        created_at: { type: string, format: date-time }
+        closed_at: { type: [string, "null"], format: date-time }
+        closed_by: { type: [string, "null"], description: The user id of the admin who closed it. }
+        resolution_note: { type: [string, "null"] }
+    PrivacyConflict:
+      type: object
+      required: [detail, code]
+      properties:
+        detail: { type: string }
+        code: { type: string, enum: [notice_version_changed, already_closed] }
     UpdateUser:
       type: object
       additionalProperties: false

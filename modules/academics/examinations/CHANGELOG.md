@@ -3,6 +3,30 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Results lifecycle (issue #325, directions L and M): migration `ex_0013` adds `moderation_completed_at` and `moderation_completed_by` to `examinations_exam_paper`
+  (nullable, no row changed). `completeModeration` (`POST /papers/{id}/moderation/complete`, the assigned moderator) is required before `lockMarks`
+  (409 `moderation_not_completed`); after it `moderateMarks` answers 409 `moderation_completed`; the results-pending report's `awaiting_lock` stage now has
+  papers. Results carry `marks_obtained`, `maximum_marks`, `percentage`, `outcome` (`pass`, `fail`, or `absent` when no component was sat), `absent_components`,
+  `revision` and `exam_cycle_name`; grading is unchanged (how an absent result is graded is an open policy question). See docs/reviewer-decisions.md section 24.
+  Tests: `test_api_result_fields.py`, `test_api_marks.py`, `test_api_result_reports.py`, `test_migrations.py` (ex_0013).
+- Exam sessions now carry what the contract declares and the Exam schedule widget needs (found by the examination-staff e2e journey): each session paper has
+  `course_code` and `course_title` when the offering read model has them (omitted otherwise), and `candidate_count` is the number of distinct students who are
+  candidates of the session's papers and not ineligible (it was always 0). Tests: `test_api_session_facts.py`; the four examination-staff data journeys in
+  `tests/e2e/dashboards/examination-staff.spec.ts` (schedule, hall tickets issued, results pending, another organisation sees none of it) no longer `fixme`.
+- Results approval through platform/workflow (issue #325, approved direction A): migration `ex_0012` adds `approval_set_id` and
+  `approval_request_id` to `examinations_result` (no row changes). `submitResultsForApproval` (`POST /exam-cycles/{id}/results/submit-for-approval`,
+  key `result:submit`) replaces `approveResultsDepartment` and `approveResults` (removed, with the keys `result:approve-department` and
+  `result:approve-all`): it submits the computed results in one request through `eos_core.workflow.submit` (chain `examinations.results`,
+  entity `examinations.result_set`) and marks them `pending_approval`. The module consumes `workflow.request.approved` (results become
+  `approved`) and `.rejected` (back to `computed`). Without the chain the answer is 409 `approval_not_set_up` and publication stays blocked.
+  `ResultStatus` gains `pending_approval`; `Result` gains `approval_request_id`. See docs/reviewer-decisions.md section 22.
+  Tests: `test_api_results.py`, `test_api_contract.py`, `test_migrations.py` (ex_0012).
+- Eligibility inputs (issue #325, direction J): migration `ex_0011` adds `examinations_person_status`, kept from
+  `student-information.person.created` and `.person.status-changed`. Student status is mapped explicitly (`active` passes,
+  `suspended` and `withdrawn` fail, anything else or nothing received is a manual review). A cycle with no minimum attendance is now
+  *pending configuration* instead of "not required". `Candidate.pending_reasons` (additive) says why each input is pending. No
+  attendance or dues source is wired, so no candidate becomes eligible automatically. See docs/reviewer-decisions.md section 21.
+  Tests: `test_person_status.py`, `test_api_candidates.py`, `test_domain_eligibility.py`, `test_migrations.py` (ex_0011).
 
 ## [0.2.0]
 - Per-person erasure and export (DPDP D8, D9, #148; ADR-0009): consumers for `identity.user.erased` and `student-information.person.erased`

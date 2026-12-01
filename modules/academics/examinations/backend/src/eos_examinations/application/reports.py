@@ -79,9 +79,13 @@ def results_pending_report(db: Session, actor: Actor, exam_cycle_id: str | None)
         entry_papers = [p for p in papers if p.status == pap.MARKS_ENTRY]
         opened = _latest_audit(db, "exam_paper.marks_entry_opened", [p.id for p in entry_papers])
         add("marks_entry", len(entry_papers), _oldest(opened.get(p.id) for p in entry_papers))
-        moderating = [p for p in papers if p.status == pap.MODERATION]
+        in_moderation = [p for p in papers if p.status == pap.MODERATION]
+        moderating = [p for p in in_moderation if p.moderation_completed_at is None]
         submitted = _latest_audit(db, "exam_paper.marks_submitted", [p.id for p in moderating])
         add("moderation", len(moderating), _oldest(submitted.get(p.id) for p in moderating))
+        awaiting_lock = [p for p in in_moderation if p.moderation_completed_at is not None]
+        completed = _latest_audit(db, "exam_paper.moderation_completed", [p.id for p in awaiting_lock])
+        add("awaiting_lock", len(awaiting_lock), _oldest(completed.get(p.id) for p in awaiting_lock))
         locked_offerings = [
             o for o, ps in by_offering.items() if all(p.status == pap.LOCKED for p in ps) and not current.get(o)
         ]
@@ -97,7 +101,9 @@ def results_pending_report(db: Session, actor: Actor, exam_cycle_id: str | None)
             ),
         )
         approving = [
-            o for o, rows in current.items() if any(r.status in (rs.COMPUTED, rs.DEPARTMENT_APPROVED) for r in rows)
+            o
+            for o, rows in current.items()
+            if any(r.status in (rs.COMPUTED, rs.DEPARTMENT_APPROVED, rs.PENDING_APPROVAL) for r in rows)
         ]
         add(
             "awaiting_approval",
@@ -106,7 +112,7 @@ def results_pending_report(db: Session, actor: Actor, exam_cycle_id: str | None)
                 as_utc(r.created_at)
                 for o in approving
                 for r in current[o]
-                if r.status in (rs.COMPUTED, rs.DEPARTMENT_APPROVED)
+                if r.status in (rs.COMPUTED, rs.DEPARTMENT_APPROVED, rs.PENDING_APPROVAL)
             ),
         )
         publishing = [o for o, rows in current.items() if any(r.status == rs.APPROVED for r in rows)]

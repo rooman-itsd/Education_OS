@@ -32,8 +32,8 @@ def test_every_registration_type_the_contract_has_is_covered_by_some_cycle():
 @pytest.mark.parametrize(
     ("percent", "minimum", "expected"),
     [
-        (None, None, el.NOT_REQUIRED),  # the cycle sets no minimum
-        (Decimal("10"), None, el.NOT_REQUIRED),
+        (None, None, el.UNAVAILABLE),  # the cycle sets no minimum: pending configuration, never a silent pass
+        (Decimal("10"), None, el.UNAVAILABLE),  # a reading cannot be judged without a minimum
         (None, Decimal("75"), el.UNAVAILABLE),  # a minimum and no reading: never silently eligible
         (Decimal("75"), Decimal("75"), el.PASSED),  # at least: the minimum itself passes
         (Decimal("74.99"), Decimal("75"), el.FAILED),
@@ -95,3 +95,39 @@ def test_the_statuses_and_inputs_are_the_contracts():
         "attendance_shortage",
         "dues_outstanding",
     }
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ("active", el.PASSED),
+        ("suspended", el.FAILED),
+        ("withdrawn", el.FAILED),
+        ("pending", el.UNAVAILABLE),  # not yet confirmed as a student: a manual review
+        ("graduated", el.UNAVAILABLE),
+        ("alumnus", el.UNAVAILABLE),
+        ("a-status-added-later", el.UNAVAILABLE),  # an unknown status is never a pass
+        ("ACTIVE", el.UNAVAILABLE),  # the mapping is exact, nothing is normalised or guessed
+        ("", el.UNAVAILABLE),
+        (None, el.UNAVAILABLE),  # nothing received
+    ],
+)
+def test_student_status_is_mapped_explicitly_and_an_unknown_one_goes_to_review(status, expected):
+    assert el.student_status_input(status) == expected
+
+
+def test_pending_reasons_say_what_to_configure_or_decide():
+    pending = (el.STUDENT_STATUS, el.ATTENDANCE, el.DUES)
+    reasons = el.pending_reasons(pending, None, None)
+    assert [(r["input"], r["code"]) for r in reasons] == [
+        ("student_status", el.STATUS_NOT_RECEIVED),
+        ("attendance", el.THRESHOLD_NOT_CONFIGURED),
+        ("dues", el.DUES_SOURCE_NOT_CONNECTED),
+    ]
+    assert all(r["detail"] for r in reasons)
+    with_minimum = el.pending_reasons((el.STUDENT_STATUS, el.ATTENDANCE), Decimal("75"), "graduated")
+    assert [(r["input"], r["code"]) for r in with_minimum] == [
+        ("student_status", el.STATUS_NEEDS_REVIEW),
+        ("attendance", el.NO_ATTENDANCE_READING),
+    ]
+    assert el.pending_reasons((), Decimal("75"), "active") == []

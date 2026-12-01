@@ -9,7 +9,12 @@ from eos_core.db import Base, new_id, utcnow
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
-TABLE_NAMES = ("scheduler_schedule", "scheduler_run", "scheduler_seeded_default")
+TABLE_NAMES = (
+    "scheduler_schedule",
+    "scheduler_run",
+    "scheduler_seeded_default",
+    "scheduler_seeded_organisation_default",
+)
 
 
 class Schedule(Base):
@@ -57,4 +62,15 @@ class SeededDefault(Base):
     __tablename__ = "scheduler_seeded_default"
     job: Mapped[str] = mapped_column(String(120), primary_key=True)
     organisation_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
+    seeded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SeededOrganisationDefault(Base):
+    """An organisation-scoped job whose default schedule has been created once for one organisation. The primary key is
+    (job, organisation), so concurrent seeders cannot both create it, and the row outlives the schedule: an organisation
+    that deletes its default does not see it come back on restart."""
+
+    __tablename__ = "scheduler_seeded_organisation_default"
+    job: Mapped[str] = mapped_column(String(120), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     seeded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

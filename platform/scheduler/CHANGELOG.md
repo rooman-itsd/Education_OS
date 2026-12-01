@@ -3,6 +3,7 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Default schedules for organisation-scoped jobs that ship a `default_cron` (approved direction H): migration `scheduler_0003` adds `scheduler_seeded_organisation_default`; the scheduler seeds every active organisation at start-up (from the `eos.active_organisations` entry point) and each new one on `tenancy.organisation.activated`, once, idempotently, in the organisation's IANA zone or UTC. See README. Tests: `test_organisation_defaults.py`, and `apps/backend/tests/test_scheduled_job_chain.py` for the path through the real modules.
 - Platform defaults are seeded once per job (#316 follow-up). Seeding checked "no schedule yet" and inserted with
   no lock or key: two schedulers starting together both created the schedule (20 out of 20 on PostgreSQL), so the
   job ran twice per window; and a seeded schedule an operator deleted came back on restart. Chain `scheduler_0002`

@@ -60,6 +60,9 @@ AUDITED: tuple[str, ...] = (
     "identity.user.disabled",
     "identity.user.enabled",
     "identity.user.erased",
+    "identity.notice.acknowledged",
+    "identity.data_request.submitted",
+    "identity.data_request.closed",
     # student-information: a person erased (ADR-0009); identity.user.erased and this also redact the person's trail
     "student-information.person.erased",
     # student-information: a person's status, sign-in link and guardian consent (DPDP D7). Not person.created or

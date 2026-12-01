@@ -103,7 +103,6 @@ def test_no_token_is_401(client, method, path, keys):
 DEPARTMENT_KEY_ALONE = {
     ("GET", "/candidates"),
     ("GET", "/results"),
-    ("POST", "/exam-cycles/{exam_cycle_id}/results/approve-department"),
 }
 
 

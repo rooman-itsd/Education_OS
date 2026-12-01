@@ -6,10 +6,10 @@ import pytest
 
 pytest.importorskip("eos_core", reason="needs eos_core on PYTHONPATH (see conftest.py)")
 
-from conftest import BASE, FACULTY, HEAD, STUDENT, make_cycle, make_grading, ok, set_row, uid  # noqa: E402
+from conftest import BASE, FACULTY, HEAD, NOW, STUDENT, make_cycle, make_grading, ok, set_row, uid  # noqa: E402
 from eos_examinations.infrastructure.models import ExamCycleRow, ExamPaperRow  # noqa: E402
 from test_api_contract import SCHEMAS, check  # noqa: E402
-from test_api_results import add_ref, compute, offering, through_approval, url  # noqa: E402
+from test_api_results import add_ref, compute, offering, outcome, through_approval, url  # noqa: E402
 
 
 @pytest.fixture
@@ -32,16 +32,14 @@ def stages(client, h, cycle_id) -> dict[str, int]:
     return {s["stage"]: s["count"] for s in item["stages"]}
 
 
-def test_the_pending_report_follows_an_offering_through_the_pipeline(client, org, h, cycle):
+def test_the_pending_report_follows_an_offering_through_the_pipeline(client, org, h, cycle, workflow):
     o = offering(client, org, h, cycle, [(uid(), 50, 50)])
     assert stages(client, h, cycle["id"]) == {"awaiting_computation": 1}  # papers locked, nothing computed
     compute(client, h, cycle)
     assert stages(client, h, cycle["id"]) == {"awaiting_approval": 1}
-    ok(client.post(url(cycle, "approve-department"), headers=h))
-    assert stages(client, h, cycle["id"]) == {
-        "awaiting_approval": 1
-    }  # department-approved still waits for the organisation
-    ok(client.post(url(cycle, "approve"), headers=h))
+    request = ok(client.post(url(cycle, "submit-for-approval"), headers=h))["approval_request_id"]
+    assert stages(client, h, cycle["id"]) == {"awaiting_approval": 1}  # submitted still waits for the approvers
+    outcome(org.id, workflow, request)
     assert stages(client, h, cycle["id"]) == {"awaiting_publication": 1}
     ok(client.post(url(cycle, "publish"), json={"course_offering_ids": [o["id"]]}, headers=h))
     assert stages(client, h, cycle["id"]) == {}  # nothing left to do
@@ -56,7 +54,7 @@ def test_paper_stages_count_papers_and_say_since_when(client, org, h, cycle):
     report = ok(client.get(PENDING, params={"exam_cycle_id": cycle["id"]}, headers=h))
     by_stage = {s["stage"]: s for s in report["items"][0]["stages"]}
     assert (by_stage["marks_entry"]["count"], by_stage["moderation"]["count"]) == (1, 1)
-    assert "awaiting_lock" not in by_stage  # no moderation-complete flag exists, so the stage is not reported
+    assert "awaiting_lock" not in by_stage  # moderation is not completed: the paper is still in moderation
     assert by_stage["marks_entry"]["oldest_since"] is None  # no audit entry: these papers were set directly
 
 
@@ -176,3 +174,21 @@ def test_the_summary_is_scoped_and_checked(client, org, other_org, h, cycle):
         client.get(SUMMARY, params={"exam_cycle_id": uid()}, headers=h)
     )  # an unknown cycle has nothing to summarise
     assert named["items"] == [] and named["exam_cycle_id"] is not None
+
+
+def test_a_paper_whose_moderation_is_completed_awaits_its_lock_and_is_no_longer_in_moderation(client, org, h, cycle):
+    o = offering(client, org, h, cycle, [(uid(), 50, 50)], lock=False)
+    first, second = o["papers"]["INT"]["id"], o["papers"]["END"]["id"]
+    set_row(org.id, ExamPaperRow, first, status="moderation")
+    set_row(org.id, ExamPaperRow, second, status="moderation", moderation_completed_at=NOW)
+    by_stage = {
+        s["stage"]: s
+        for s in ok(client.get(PENDING, params={"exam_cycle_id": cycle["id"]}, headers=h))["items"][0]["stages"]
+    }
+    assert (by_stage["moderation"]["count"], by_stage["awaiting_lock"]["count"]) == (1, 1)  # one paper in each
+    set_row(org.id, ExamPaperRow, first, moderation_completed_at=NOW)
+    by_stage = {
+        s["stage"]: s
+        for s in ok(client.get(PENDING, params={"exam_cycle_id": cycle["id"]}, headers=h))["items"][0]["stages"]
+    }
+    assert "moderation" not in by_stage and by_stage["awaiting_lock"]["count"] == 2

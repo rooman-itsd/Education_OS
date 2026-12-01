@@ -8,7 +8,7 @@ columns that name who acted (`entered_by`, `overridden_by`, `approved_by`...).
 University regulations require marks and results to be kept, so a candidate's eligibility status, marks, results, grades
 and hall-ticket facts stay with the subject id (which now names a tombstone). What goes is free text that can describe
 the person: override and eligibility reason details, moderation and revision remarks, a withheld ticket's reason, a
-duty's cancellation reason, and the personal parts of the audit trail. The person's `person_account` rows are deleted.
+duty's cancellation reason, and the personal parts of the audit trail. The person's `person_account` and `person_status` rows are deleted.
 
 `PERSON_DATA` is registered on the `eos.person_data` entry point: platform/tenancy's export finds the person's rows
 here without importing this module. Every query filters on the organisation explicitly, whatever the session's scope."""
@@ -31,6 +31,7 @@ from .infrastructure.models import (
     HallTicketRow,
     MarkEntryRow,
     PersonAccount,
+    PersonStatus,
     RegistrationRef,
     ResultRow,
     iso,
@@ -142,6 +143,12 @@ def erase(db: Session, organisation_id: str, ids: Iterable[str]) -> dict[str, in
     for account in accounts:
         db.delete(account)
     count(PersonAccount.__tablename__, len(accounts))
+    statuses = _of(
+        db, PersonStatus, PersonStatus.person_id, organisation_id, ids
+    )  # a copy of student-information's status
+    for status in statuses:
+        db.delete(status)
+    count(PersonStatus.__tablename__, len(statuses))
     db.flush()
     return done
 
@@ -183,6 +190,7 @@ def export(db: Session, organisation_id: str, ids: Iterable[str]) -> dict[str, l
         ExamDutyRow.__tablename__: duties,
         RegistrationRef.__tablename__: registrations,
         PersonAccount.__tablename__: list(accounts.values()),
+        PersonStatus.__tablename__: _of(db, PersonStatus, PersonStatus.person_id, organisation_id, ids),
         AuditEntry.__tablename__: _audit(db, organisation_id, entity_ids),
     }
     return {t.name: [_dict(r) for r in found.get(t.name, [])] for t in TABLES}

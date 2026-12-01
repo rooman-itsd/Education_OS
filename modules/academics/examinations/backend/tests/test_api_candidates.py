@@ -83,9 +83,11 @@ def test_a_run_makes_a_candidate_of_each_registered_student_and_leaves_them_pend
     assert {c["student_id"] for c in listing["items"]} == {a["person_id"], b["person_id"]}
     for item in listing["items"]:
         assert (item["exam_paper_id"], item["course_offering_id"]) == (paper["id"], paper["course_offering_id"])
-        # student status has no source yet: the candidate is pending, with no reason, and the input is named
+        # no status was received and the cycle sets no minimum attendance: pending, with no reason, and the inputs are named
         assert (item["eligibility_status"], item["eligibility_reasons"]) == ("pending", [])
-        assert item["pending_inputs"] == ["student_status"] and item["overridden_by"] is None and item["determined_at"]
+        assert item["pending_inputs"] == ["student_status", "attendance"]
+        assert [r["code"] for r in item["pending_reasons"]] == ["status_not_received", "threshold_not_configured"]
+        assert item["overridden_by"] is None and item["determined_at"]
     assert events(org) == 2  # one event per student
 
 
@@ -98,7 +100,7 @@ def test_the_cycles_own_minimum_attendance_and_dues_setting_decide_which_inputs_
         register(org, cycle, paper)
         ok(run(client, h, cycle))
     pending = {c["exam_cycle_id"]: c["pending_inputs"] for c in candidates(client, h)["items"]}
-    assert pending[plain["id"]] == ["student_status"]
+    assert pending[plain["id"]] == ["student_status", "attendance"]  # no minimum: pending configuration
     assert pending[strict["id"]] == ["student_status", "attendance", "dues"]
     assert pending[lenient["id"]] == ["student_status", "attendance"]
 
@@ -344,3 +346,102 @@ def test_the_reason_filter_finds_the_candidates_a_reason_was_recorded_for(client
     assert found["total"] == 1 and found["items"][0]["student_id"] == dropped["person_id"]
     with session_for(org.id) as db:
         assert db.query(CandidateRow).count() >= 2
+
+
+# ---------------------------------------------------------------- student status (approved direction J)
+
+
+def tell_status(org, person_id, status, **envelope):
+    from eos_examinations.application.consumers import PERSON_STATUS_CHANGED
+
+    payload = {
+        "organisation_id": org.id,
+        "person_id": person_id,
+        "status": status,
+        "previous_status": "active",
+        "reason": "test",
+        "effective_date": "2026-11-05",
+    }
+    return deliver(org.id, PERSON_STATUS_CHANGED, payload, **envelope)
+
+
+def only_candidate(client, h, cycle) -> dict:
+    [item] = candidates(client, h, f"?exam_cycle_id={cycle['id']}")["items"]
+    return item
+
+
+@pytest.mark.parametrize("status", ["suspended", "withdrawn"])
+def test_a_suspended_or_withdrawn_student_is_ineligible_with_the_status_reason(client, org, h, scheme, status):
+    cycle = cycle_of(client, h, scheme, min_attendance_percent=75)
+    paper = make_papers(client, h, cycle["id"], None, ["END"])[0]
+    student = register(org, cycle, paper)["person_id"]
+    tell_status(org, student, status)
+    summary = ok(run(client, h, cycle))
+    assert (summary["ineligible"], summary["eligible"], summary["pending"]) == (1, 0, 0)
+    item = only_candidate(client, h, cycle)
+    assert [r["code"] for r in item["eligibility_reasons"]] == ["student_status"]
+    assert item["pending_inputs"] == ["attendance"] or item["pending_inputs"] == []  # a failed input decides
+
+
+def test_an_active_student_is_not_blocked_and_the_missing_attendance_source_keeps_them_pending(client, org, h, scheme):
+    cycle = cycle_of(client, h, scheme, min_attendance_percent=75)
+    paper = make_papers(client, h, cycle["id"], None, ["END"])[0]
+    student = register(org, cycle, paper)["person_id"]
+    tell_status(org, student, "active")
+    ok(run(client, h, cycle))
+    item = only_candidate(client, h, cycle)
+    assert (item["eligibility_status"], item["eligibility_reasons"]) == ("pending", [])
+    assert item["pending_inputs"] == ["attendance"]  # no attendance reading is wired: never a silent pass
+    assert [r["code"] for r in item["pending_reasons"]] == ["no_attendance_reading"]
+
+
+@pytest.mark.parametrize("status", ["pending", "graduated", "alumnus", "a-status-added-later"])
+def test_a_status_the_module_does_not_map_goes_to_manual_review(client, org, h, scheme, status):
+    cycle = cycle_of(client, h, scheme, min_attendance_percent=75)
+    paper = make_papers(client, h, cycle["id"], None, ["END"])[0]
+    student = register(org, cycle, paper)["person_id"]
+    tell_status(org, student, status)
+    ok(run(client, h, cycle))
+    item = only_candidate(client, h, cycle)
+    assert (item["eligibility_status"], item["eligibility_reasons"]) == ("pending", [])
+    assert "student_status" in item["pending_inputs"]
+    assert "status_needs_review" in [r["code"] for r in item["pending_reasons"]]
+
+
+def test_a_later_run_picks_up_a_status_change_and_an_older_event_does_not_undo_it(client, org, h, scheme):
+    from datetime import timedelta
+
+    from conftest import NOW
+
+    cycle = cycle_of(client, h, scheme, min_attendance_percent=75)
+    paper = make_papers(client, h, cycle["id"], None, ["END"])[0]
+    student = register(org, cycle, paper)["person_id"]
+    tell_status(org, student, "active", occurred_at=NOW)
+    ok(run(client, h, cycle))
+    assert only_candidate(client, h, cycle)["eligibility_status"] == "pending"
+    tell_status(org, student, "suspended", occurred_at=NOW + timedelta(hours=1))
+    assert tell_status(org, student, "active", occurred_at=NOW - timedelta(hours=1)) == "stale"  # arrives late
+    ok(run(client, h, cycle))
+    assert only_candidate(client, h, cycle)["eligibility_status"] == "ineligible"
+
+
+def test_a_controller_override_stands_over_the_status(client, org, h, scheme):
+    cycle = cycle_of(client, h, scheme, min_attendance_percent=75)
+    paper = make_papers(client, h, cycle["id"], None, ["END"])[0]
+    student = register(org, cycle, paper)["person_id"]
+    ok(run(client, h, cycle))
+    item = only_candidate(client, h, cycle)
+    ok(
+        client.patch(
+            f"{CANDIDATES}/{item['id']}",
+            json={"eligibility_status": "eligible", "reason": "attendance verified by hand"},
+            headers=h,
+        )
+    )
+    tell_status(org, student, "suspended")
+    ok(run(client, h, cycle))
+    after = only_candidate(client, h, cycle)
+    assert (after["eligibility_status"], after["pending_inputs"]) == (
+        "eligible",
+        [],
+    )  # an override is kept by later runs

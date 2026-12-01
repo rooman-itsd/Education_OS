@@ -1,6 +1,7 @@
 """Results of a course offering in an exam cycle (docs/prd.md FR-13 to FR-17, contracts/openapi.yaml), with no I/O.
 
-State machine (decision D4): `computed` to `department_approved` to `approved` to `published`; a revision makes a new
+State machine: `computed` to `pending_approval` (submitted to platform/workflow, which decides) to `approved` to `published`;
+`department_approved` is a legacy value of the retired module-owned approval, kept for rows that hold it. A revision makes a new
 `published` version and turns the previous one `superseded`; a recomputation replaces only `computed` results.
 
 Rules this module settles, each one flagged for the owners in docs/reviewer-decisions.md section 17 because the PRD does
@@ -22,15 +23,31 @@ from decimal import ROUND_HALF_UP, Decimal
 from .errors import DomainRuleError
 from .grading import Band
 
-COMPUTED, DEPARTMENT_APPROVED, APPROVED, PUBLISHED, SUPERSEDED = (
+COMPUTED, DEPARTMENT_APPROVED, PENDING_APPROVAL, APPROVED, PUBLISHED, SUPERSEDED = (
     "computed",
     "department_approved",
+    "pending_approval",
     "approved",
     "published",
     "superseded",
 )
-RESULT_STATUSES = (COMPUTED, DEPARTMENT_APPROVED, APPROVED, PUBLISHED, SUPERSEDED)  # contract ResultStatus
-PIPELINE = (COMPUTED, DEPARTMENT_APPROVED, APPROVED, PUBLISHED)
+RESULT_STATUSES = (
+    COMPUTED,
+    DEPARTMENT_APPROVED,
+    PENDING_APPROVAL,
+    APPROVED,
+    PUBLISHED,
+    SUPERSEDED,
+)  # contract ResultStatus
+PIPELINE = (COMPUTED, DEPARTMENT_APPROVED, PENDING_APPROVAL, APPROVED, PUBLISHED)
+SUBMITTABLE = (
+    COMPUTED,
+    DEPARTMENT_APPROVED,
+)  # what can go to approval (a legacy department approval is submitted afresh)
+
+# platform/workflow: the approval chain and the entity a request names (the outcome events carry both back).
+WORKFLOW_CHAIN = "examinations.results"
+WORKFLOW_ENTITY_TYPE = "examinations.result_set"
 HUNDRED = Decimal(100)
 PLACES = Decimal("0.01")
 
@@ -184,3 +201,37 @@ def grade_point_average(courses: Iterable[tuple[Decimal, Decimal | None]]) -> De
     if not seen or total_credits == 0:
         return None
     return _round(total_points / total_credits)
+
+
+# The explicit outcome of a result (approved direction L): a student who sat no component at all is `absent`, said outright and not
+# left to read as a zero. Nothing about grading changes: the percentage, grade and pass flag are the rules above, and what an
+# absent-in-every-component result should be graded (F, a special AB grade, no grade) is academic policy the PRD does not give, so
+# it is recorded as open (docs/reviewer-decisions.md section 24) and not decided here.
+ABSENT_OUTCOME, PASS_OUTCOME, FAIL_OUTCOME = "absent", "pass", "fail"
+OUTCOMES = (ABSENT_OUTCOME, PASS_OUTCOME, FAIL_OUTCOME)  # contract ResultOutcome
+
+
+def standard_fields(components: Iterable[dict], passed: bool) -> dict:
+    """The standard report fields (approved direction M) worked out from a result's stored component scores: marks obtained (the
+    final marks of the components that were sat), maximum marks (all components), the codes of the components not sat, and the
+    outcome. The same function serves every API that returns a result, so the fields cannot drift apart."""
+    scores = list(components)
+    obtained = Decimal(0)
+    maximum = Decimal(0)
+    absent: list[str] = []
+    for c in scores:
+        maximum += Decimal(str(c.get("max_marks") or 0))
+        if c.get("absent"):
+            absent.append(str(c.get("component_code")))
+        elif c.get("final_marks") is not None:
+            obtained += Decimal(str(c["final_marks"]))
+    if scores and len(absent) == len(scores):
+        outcome = ABSENT_OUTCOME
+    else:
+        outcome = PASS_OUTCOME if passed else FAIL_OUTCOME
+    return {
+        "marks_obtained": float(obtained),
+        "maximum_marks": float(maximum),
+        "absent_components": absent,
+        "outcome": outcome,
+    }

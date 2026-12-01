@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from eos_core.db import get_db
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from fastapi.responses import JSONResponse
@@ -235,3 +237,103 @@ def erase_user(
         return _conflict("last_admin", e)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---- Privacy Notice and data requests (DPDP gap D16) ------------------------------------------------------------
+
+SELF_PRIVACY = "identity:self:privacy"
+
+
+class AcknowledgeNotice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: str = Field(min_length=1, max_length=40)
+
+
+@router.get("/me/notice")
+def notice(p: Principal = Depends(require(SELF_PRIVACY, organisation=True)), db: Session = Depends(get_db)):
+    """The Privacy Notice version in force and whether the caller has acknowledged it."""
+    return service.notice_status(db, organisation_id=p.organisation_id, user_id=p.user_id)
+
+
+@router.post("/me/notice/acknowledge")
+def acknowledge_notice(
+    body: AcknowledgeNotice,
+    p: Principal = Depends(require(SELF_PRIVACY, organisation=True)),
+    db: Session = Depends(get_db),
+):
+    """Record that the caller read the notice: version, time and user. Idempotent per version."""
+    try:
+        out = service.acknowledge_notice(db, organisation_id=p.organisation_id, user_id=p.user_id, version=body.version)
+    except service.NoticeVersionChangedError as e:
+        return _conflict("notice_version_changed", e)
+    db.commit()
+    return out
+
+
+class CreateDataRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["withdraw_consent", "nominate", "access", "correction", "erasure", "other"]
+    details: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def _nominee(self):
+        if self.type == "nominate" and not self.details.strip():
+            raise ValueError("a nomination needs details: who is nominated and how to reach them")
+        return self
+
+
+class CloseDataRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/me/data-requests", status_code=201)
+def submit_data_request(
+    body: CreateDataRequest,
+    p: Principal = Depends(require(SELF_PRIVACY, organisation=True)),
+    db: Session = Depends(get_db),
+):
+    """File a request (withdraw consent, nominate, access, correction, erasure, other) for the organisation's
+    Grievance Officer and admins. Recorded as `open`; nothing is changed until they act on it."""
+    req = service.submit_data_request(
+        db, organisation_id=p.organisation_id, user_id=p.user_id, kind=body.type, details=body.details
+    )
+    db.commit()
+    return req.to_dict()
+
+
+@router.get("/me/data-requests")
+def own_data_requests(p: Principal = Depends(require(SELF_PRIVACY, organisation=True)), db: Session = Depends(get_db)):
+    reqs = service.list_own_data_requests(db, organisation_id=p.organisation_id, user_id=p.user_id)
+    return [r.to_dict() for r in reqs]
+
+
+@router.get("/data-requests")
+def data_requests(
+    status_: Literal["open", "closed"] | None = Query(default=None, alias="status"),
+    p: Principal = Depends(require("identity:data-request:read", organisation=True)),
+    db: Session = Depends(get_db),
+):
+    return service.list_data_requests(db, organisation_id=p.organisation_id, status=status_)
+
+
+@router.post("/data-requests/{request_id}/close")
+def close_data_request(
+    body: CloseDataRequest,
+    request_id: str = Path(min_length=1, max_length=36),
+    p: Principal = Depends(require("identity:data-request:manage", organisation=True)),
+    db: Session = Depends(get_db),
+):
+    try:
+        req = service.close_data_request(
+            db, organisation_id=p.organisation_id, request_id=request_id, actor=p.user_id, note=body.note
+        )
+    except service.DataRequestNotFoundError as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+    except service.DataRequestClosedError as e:
+        return _conflict("already_closed", e)
+    db.commit()
+    return req.to_dict()

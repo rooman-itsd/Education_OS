@@ -978,13 +978,33 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /papers/{exam_paper_id}/moderation/complete:
+    parameters:
+      - $ref: "#/components/parameters/ExamPaperId"
+    post:
+      tags: [marks]
+      summary: Complete moderation of a paper
+      description: "Approved direction L: the assigned moderator states that moderation of a paper in moderation is complete (FR-11). Needs the caller's moderation duty on the paper and not their own evaluation of it. Idempotent: a paper already completed is returned unchanged. After it the marks are no longer adjusted (moderateMarks answers 409 moderation_completed) and lockMarks may run; before it lockMarks answers 409 moderation_not_completed."
+      operationId: completeModeration
+      x-permission: examinations:marks:moderate-assigned
+      responses:
+        "200":
+          description: The paper, with moderation_completed_at and moderation_completed_by set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExamPaper" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /papers/{exam_paper_id}/lock:
     parameters:
       - $ref: "#/components/parameters/ExamPaperId"
     post:
       tags: [marks]
       summary: Lock a paper's marks
-      description: Only after moderation; locked marks change only through result revision (FR-12).
+      description: Only after the moderator has completed moderation (409 moderation_not_completed before that); locked marks change only through result revision (FR-12).
       operationId: lockMarks
       x-permission: examinations:marks:lock
       responses:
@@ -1022,47 +1042,22 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
-  /exam-cycles/{exam_cycle_id}/results/approve-department:
+  /exam-cycles/{exam_cycle_id}/results/submit-for-approval:
     parameters:
       - $ref: "#/components/parameters/ExamCycleId"
     post:
       tags: [results]
-      summary: Approve computed results for the department
-      description: "First approval stage (FR-14, decision D4): computed results become department_approved, recording who and when. The caller's department is not known yet (Q13), so the stage needs examinations:result:approve-all; examinations:result:approve-department alone answers 403. Results already past the stage are listed under skipped, so a retry changes nothing; a named offering whose results are not computed answers 409 invalid_status_transition."
-      operationId: approveResultsDepartment
-      x-permission: examinations:result:approve-department
+      summary: Submit computed results to the approval chain
+      description: "FR-14 (approved direction A: platform/workflow decides, this module does not). The computed results of the selected offerings (all when none are named) are sent in one workflow request, entity type examinations.result_set, chain examinations.results, and become pending_approval; the outcome comes back as workflow.request.approved (results become approved) or workflow.request.rejected (results become computed again). Results already submitted, approved or published are listed under skipped, so a retry submits nothing twice. When the organisation has no examinations.results chain, or it has no step, the answer is 409 approval_not_set_up (details.reason: unknown_chain, chain_has_no_steps or workflow_not_wired) and nothing changes; publishing stays blocked."
+      operationId: submitResultsForApproval
+      x-permission: examinations:result:submit
       requestBody:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/CourseOfferingSelection" }
       responses:
         "200":
-          description: Approval summary
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/ResultActionSummary" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
-
-  /exam-cycles/{exam_cycle_id}/results/approve:
-    parameters:
-      - $ref: "#/components/parameters/ExamCycleId"
-    post:
-      tags: [results]
-      summary: Approve department-approved results for the organisation
-      description: "Second approval stage (FR-14, decision D4): department_approved results become approved, recording approver and time. Results already approved or published are listed under skipped, so a retry changes nothing; a named offering whose results are not department_approved answers 409 invalid_status_transition."
-      operationId: approveResults
-      x-permission: examinations:result:approve-all
-      requestBody:
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/CourseOfferingSelection" }
-      responses:
-        "200":
-          description: Approval summary
+          description: Submission summary (approval_request_id is the workflow request, absent when nothing was submitted)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ResultActionSummary" }
@@ -1450,7 +1445,8 @@ components:
       enum: [entered, moderated, locked]
     ResultStatus:
       type: string
-      enum: [computed, department_approved, approved, published, superseded]
+      enum: [computed, department_approved, pending_approval, approved, published, superseded]
+      description: department_approved is legacy (the retired module-owned first stage); pending_approval is in platform/workflow
 
     # --- exam cycles
     ExamCycle:
@@ -1587,6 +1583,8 @@ components:
         exam_session_id: { type: [string, "null"], format: uuid, readOnly: true }
         candidate_count: { type: integer, readOnly: true }
         status: { $ref: "#/components/schemas/PaperStatus" }
+        moderation_completed_at: { type: [string, "null"], format: date-time, description: When the moderator completed moderation; null until then }
+        moderation_completed_by: { type: [string, "null"], format: uuid }
     CreateExamPapersRequest:
       type: object
       required: [exam_cycle_id, course_offering_id, component_codes]
@@ -1677,8 +1675,21 @@ components:
           type: array
           description: Eligibility inputs not yet available for this candidate (FR-7)
           items: { type: string, enum: [registration, student_status, attendance, dues] }
+        pending_reasons:
+          type: array
+          description: Why each pending input is unavailable (threshold not configured, no reading, status not received or needing review), so a reviewer knows what to configure or decide
+          items: { $ref: "#/components/schemas/PendingReason" }
         overridden_by: { type: [string, "null"], format: uuid }
         determined_at: { type: [string, "null"], format: date-time }
+    PendingReason:
+      type: object
+      required: [input, code, detail]
+      properties:
+        input: { type: string, enum: [registration, student_status, attendance, dues] }
+        code:
+          type: string
+          enum: [threshold_not_configured, no_attendance_reading, dues_source_not_connected, status_not_received, status_needs_review]
+        detail: { type: string }
     EligibilityRunResult:
       type: object
       required: [exam_cycle_id, candidates, eligible, ineligible, pending]
@@ -1816,8 +1827,20 @@ components:
         passed: { type: boolean }
         status: { $ref: "#/components/schemas/ResultStatus" }
         approved_by: { type: [string, "null"], format: uuid }
+        approval_request_id: { type: [string, "null"], format: uuid, description: The platform/workflow request the result was submitted in }
         published_at: { type: [string, "null"], format: date-time }
         revision_reason: { type: [string, "null"] }
+        exam_cycle_name: { type: string, description: The exam cycle's name (examination/session) }
+        marks_obtained: { type: number, description: "Final marks (marks plus moderation) of the components the student sat; absent components add nothing" }
+        maximum_marks: { type: number, description: Sum of the maximum marks of every component of the scheme }
+        percentage: { type: number, description: The weighted percentage, the same value as weighted_percent }
+        revision: { type: integer, minimum: 1, description: The version of the result, the same value as version }
+        absent_components: { type: array, items: { type: string }, description: Codes of the components the student did not sit }
+        outcome: { $ref: "#/components/schemas/ResultOutcome" }
+    ResultOutcome:
+      type: string
+      enum: [pass, fail, absent]
+      description: "absent when the student sat no component at all (stated outright, not read from a zero); otherwise pass or fail by the pass rule. What an absent result is graded is academic policy that is not defined here"
     StudentCycleResult:
       type: object
       required: [exam_cycle_id, results]
@@ -1840,6 +1863,7 @@ components:
         exam_cycle_id: { type: string, format: uuid }
         course_offerings: { type: integer }
         results: { type: integer }
+        approval_request_id: { type: string, format: uuid }
         skipped:
           type: array
           items:

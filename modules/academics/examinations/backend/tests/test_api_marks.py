@@ -95,6 +95,10 @@ def enter(client, headers, paper_id, *entries):
     return client.put(f"{URL}/{paper_id}/marks", json={"entries": list(entries)}, headers=auth(headers))
 
 
+def complete_moderation(client, headers, paper_id):
+    return client.post(f"{URL}/{paper_id}/moderation/complete", headers=auth(headers))
+
+
 def moderate(client, headers, paper_id, **body):
     return client.post(f"{URL}/{paper_id}/moderation", json=body, headers=auth(headers))
 
@@ -540,6 +544,7 @@ def test_the_controller_locks_a_moderated_paper_and_everything_stops_changing(cl
     paper = moderated_paper
     moderator = evaluator(client, org, h, paper, "moderation")
     ok(moderate(client, moderator, paper["id"], reason="r", uniform_delta=2))
+    ok(complete_moderation(client, moderator, paper["id"]))
     body = ok(client.post(f"{URL}/{paper['id']}/lock", headers=h))
     assert body["id"] == paper["id"] and body["status"] == "locked"
     listing = marks(client, h, paper["id"])
@@ -558,6 +563,7 @@ def test_the_controller_locks_a_moderated_paper_and_everything_stops_changing(cl
 
 def test_locking_needs_the_lock_key_a_paper_in_moderation_and_complete_marks(client, org, h, moderated_paper):
     paper = moderated_paper
+    ok(complete_moderation(client, evaluator(client, org, h, paper, "moderation"), paper["id"]))
     _, faculty = org.user(FACULTY)
     assert client.post(f"{URL}/{paper['id']}/lock", headers=faculty).status_code == 403
     assert client.post(f"{URL}/{paper['id']}/lock").status_code == 401
@@ -588,10 +594,11 @@ def test_every_marks_change_takes_the_paper_row_lock(client, org, h, paper, monk
     assert taken == [paper["id"]]
     ok(client.post(f"{URL}/{paper['id']}/marks/submit", headers=auth(headers)))
     ok(moderate(client, moderator, paper["id"], reason="r", uniform_delta=1))
+    ok(complete_moderation(client, moderator, paper["id"]))
     ok(client.post(f"{URL}/{paper['id']}/lock", headers=h))
-    assert taken == [paper["id"]] * 4
+    assert taken == [paper["id"]] * 5
     marks(client, h, paper["id"])  # reading does not lock
-    assert len(taken) == 4
+    assert len(taken) == 5
 
 
 def test_the_lock_is_a_select_for_update_on_postgresql_and_still_answers_404_and_scopes_by_organisation(
@@ -652,3 +659,53 @@ def test_the_bodies_have_exactly_the_contracts_fields(client, org, h, paper):
     paper_schema = SCHEMAS["ExamPaper"]
     submitted = ok(client.post(f"{URL}/{paper['id']}/marks/submit", headers=auth(headers)))
     assert set(paper_schema["required"]) <= set(submitted) <= set(paper_schema["properties"])
+
+
+# ---------------------------------------------------------------- moderation completed (approved direction L)
+
+
+def test_a_paper_cannot_be_locked_until_the_moderator_has_completed_moderation(client, org, h, moderated_paper):
+    paper = moderated_paper
+    body = err(client.post(f"{URL}/{paper['id']}/lock", headers=h), 409, "moderation_not_completed")
+    assert body["details"]["exam_paper_id"] == paper["id"]
+    assert paper_status(org, paper["id"]) == "moderation"  # nothing changed
+    moderator = evaluator(client, org, h, paper, "moderation")
+    ok(complete_moderation(client, moderator, paper["id"]))
+    assert ok(client.post(f"{URL}/{paper['id']}/lock", headers=h))["status"] == "locked"
+
+
+def test_completing_moderation_records_who_and_when_once_and_a_repeat_changes_nothing(client, org, h, moderated_paper):
+    paper = moderated_paper
+    moderator = evaluator(client, org, h, paper, "moderation")
+    first = ok(complete_moderation(client, moderator, paper["id"]))
+    assert first["status"] == "moderation" and first["moderation_completed_by"] == moderator["user_id"]
+    assert first["moderation_completed_at"] is not None
+    again = ok(complete_moderation(client, moderator, paper["id"]))
+    assert again["moderation_completed_at"] == first["moderation_completed_at"]
+    done = [a for a in audit_entries(org.id, paper["id"]) if a.action == "exam_paper.moderation_completed"]
+    assert len(done) == 1  # a retry is not audited twice
+    assert ok(client.get(f"{BASE}/papers/{paper['id']}", headers=h))["moderation_completed_by"] == moderator["user_id"]
+
+
+def test_once_moderation_is_completed_the_marks_are_no_longer_adjusted(client, org, h, moderated_paper):
+    paper = moderated_paper
+    moderator = evaluator(client, org, h, paper, "moderation")
+    ok(moderate(client, moderator, paper["id"], reason="r", uniform_delta=1))
+    ok(complete_moderation(client, moderator, paper["id"]))
+    err(moderate(client, moderator, paper["id"], reason="late", uniform_delta=1), 409, "moderation_completed")
+    assert row_of(marks(client, h, paper["id"]), paper["eligible"][0])["final_marks"] == 71.0  # as completed
+
+
+def test_only_the_assigned_moderator_completes_and_only_a_paper_in_moderation(client, org, h, moderated_paper):
+    paper = moderated_paper
+    evaluator_headers = evaluator(client, org, h, paper)  # the evaluation duty is not the moderation duty
+    assert complete_moderation(client, evaluator_headers, paper["id"]).status_code == 403
+    _, stranger = org.user(FACULTY)
+    assert complete_moderation(client, stranger, paper["id"]).status_code == 403
+    assert client.post(f"{URL}/{paper['id']}/moderation/complete").status_code == 401
+    moderator = evaluator(client, org, h, paper, "moderation")
+    assert complete_moderation(client, moderator, uid()).status_code == 404
+    assert paper_status(org, paper["id"]) == "moderation"
+    ok(complete_moderation(client, moderator, paper["id"]))
+    ok(client.post(f"{URL}/{paper['id']}/lock", headers=h))
+    err(complete_moderation(client, moderator, paper["id"]), 409, "paper_not_in_moderation")  # a locked paper is final
