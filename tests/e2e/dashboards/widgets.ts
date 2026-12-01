@@ -2,6 +2,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { SUPER_ADMIN } from "../stack";
 import { login, type DashboardUser } from "./organisation";
+import { acknowledgePrivacyNotice } from "./privacy-notice";
 
 /**
  * Shared by the dashboard journeys that walk a whole role layout (management, research-*): what each widget of
@@ -86,12 +87,17 @@ export function waitingFor(w: LayoutWidget): string {
   return `${w.module} is enabled but does not export ${w.id} yet (sprint batch ${w.batch})`;
 }
 
-export async function signIn(page: Page, user: DashboardUser) {
+/**
+ * Signs the user in. A user's first sign-in opens the Privacy Notice as a modal that blocks every click, so it is acknowledged here
+ * (privacy-notice.ts); pass `{ acknowledgeNotice: false }` to meet it, as the test of the notice itself does.
+ */
+export async function signIn(page: Page, user: DashboardUser, options: { acknowledgeNotice?: boolean } = {}) {
   await page.goto("/app"); // the dashboard app lives at /app; / is the public site
   // exact: the organisation field's hint also says "email"
   await page.getByLabel("Email", { exact: true }).fill(user.email);
   await page.getByLabel("Password", { exact: true }).fill(user.password);
   await page.getByRole("button", { name: "Sign in" }).click();
+  if (options.acknowledgeNotice !== false) await acknowledgePrivacyNotice(page);
 }
 
 /** The panel a widget renders in, found by its heading. */

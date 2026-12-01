@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { readFileSync } from "node:fs";
 import { SUPER_ADMIN } from "../stack";
 import { organisationWithUser, type DashboardUser } from "./organisation";
+import { acknowledgePrivacyNotice } from "./privacy-notice";
 
 /**
  * Facility / Inventory Staff dashboard (issue #6; layout platform/identity/config/dashboards/facility-staff.yaml).
@@ -78,6 +79,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email", { exact: true }).fill(user.email);
   await page.getByLabel("Password", { exact: true }).fill(user.password);
   await page.getByRole("button", { name: "Sign in" }).click();
+  await acknowledgePrivacyNotice(page);
 }
 
 /** The panel a widget renders in, found by its heading. */

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { organisationAdmin, type DashboardUser } from "./organisation";
+import { acknowledgePrivacyNotice } from "./privacy-notice";
 
 /**
  * Organisation Admin dashboard (issue #1; layout platform/identity/config/dashboards/org-admin.yaml).
@@ -33,6 +34,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email", { exact: true }).fill(admin.email);
   await page.getByLabel("Password", { exact: true }).fill(admin.password);
   await page.getByRole("button", { name: "Sign in" }).click();
+  await acknowledgePrivacyNotice(page);
 }
 
 /** The panel a widget renders in, found by its heading. */

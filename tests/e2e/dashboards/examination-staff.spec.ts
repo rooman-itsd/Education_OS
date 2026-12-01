@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { COURSE, STUDENTS, VENUE, get, post, seedTeaching, type TeachingData } from "./faculty-data";
 import { addUser, organisationAdmin, organisationWithUser, type DashboardUser, type OrganisationAdmin } from "./organisation";
 import { standardPlan } from "./widgets";
+import { acknowledgePrivacyNotice } from "./privacy-notice";
 
 /**
  * Examination Staff dashboard (issue #5; layout platform/identity/config/dashboards/examination-staff.yaml).
@@ -52,6 +53,7 @@ async function signIn(page: Page, who: DashboardUser = user) {
   await page.getByLabel("Email", { exact: true }).fill(who.email);
   await page.getByLabel("Password", { exact: true }).fill(who.password);
   await page.getByRole("button", { name: "Sign in" }).click();
+  await acknowledgePrivacyNotice(page);
 }
 
 /** The panel a widget renders in, found by its heading. */
