@@ -55,7 +55,7 @@ permissions:
     description: Read attendance counts in bulk for exam eligibility, for any course offering in the organisation (FR-18)
 roles:
   - name: timetable-attendance-admin
-    description: Academic or timetable administrator. Default for org-admin.
+    description: Academic or timetable administrator. No dashboard layout lists it, so no profile role holds it today (org-admin does not); it is assigned to a user directly.
     grants:
       - timetable-attendance:timetable:read
       - timetable-attendance:timetable:write

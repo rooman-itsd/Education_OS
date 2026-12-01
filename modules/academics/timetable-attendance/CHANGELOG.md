@@ -3,6 +3,9 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- The `timetable-attendance-admin` description (and the PRD's role table) said the role is a default of `org-admin`. It is not: a profile role holds a module role only through
+  `module_roles` of its dashboard layout, and no layout lists this one, so it is assigned to a user directly. The wording now says so (decision of 1 Dec 2026: no permission added,
+  `org-admin.yaml` untouched, authorisation unchanged). Tests: `test_role_assignment.py`.
 
 ## [0.2.0]
 - Per-person erasure and export (DPDP D8/D9, #148, ADR-0009): consumes `identity.user.erased` and
