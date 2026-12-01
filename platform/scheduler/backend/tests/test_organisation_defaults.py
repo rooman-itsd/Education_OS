@@ -185,3 +185,17 @@ def test_the_consumer_is_declared_in_the_manifest():
     manifest = yaml.safe_load((Path(__file__).resolve().parents[2] / "module.yaml").read_text(encoding="utf-8"))
     assert ORGANISATION_ACTIVATED in manifest["consumes_events"]
     assert ORGANISATION_ACTIVATED in set(CONSUMERS)
+
+
+def test_a_failing_zone_lookup_seeds_in_utc_and_does_not_abort_the_seeding(monkeypatch):
+    """Any failure reading the organisation's zone (tenancy's table missing, a database error) falls back to UTC, in a savepoint,
+    so the schedules are still created. Found on real PostgreSQL, where such an error would abort the whole transaction."""
+    import eos_scheduler.application.ticker as ticker_module
+
+    def broken(db, organisation_id):
+        raise RuntimeError("the lookup failed")
+
+    monkeypatch.setattr(ticker_module, "organisation_timezone", broken)
+    org = new_org()
+    assert ticker(Clock(), DEFAULT_JOBS).seed_organisation_defaults([org]) == 2
+    assert {s.timezone for s in schedules(org)} == {"UTC"}

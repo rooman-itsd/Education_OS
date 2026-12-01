@@ -87,6 +87,22 @@ def running_run(db: Session, schedule: Schedule) -> Run | None:
     return db.scalar(select(Run).where(Run.schedule_id == schedule.id, Run.status == "running").limit(1))
 
 
+def _zone_or_utc(db: Session, organisation_id: str) -> str:
+    """The organisation's IANA zone, or UTC when it has none, when no provider is installed, or when the lookup fails for any
+    reason (tenancy's table not there, a database error). The lookup runs in a savepoint so a failure cannot abort the seeding
+    transaction, and seeding never fails for want of a zone: the cadences seeded are every few minutes, which no zone changes."""
+    try:
+        with db.begin_nested():
+            return organisation_timezone(db, organisation_id) or "UTC"
+    except OrganisationTimezoneUnavailableError:
+        return "UTC"
+    except Exception:  # noqa: BLE001 - any lookup failure falls back to UTC; the class is logged, the savepoint rolled back
+        log.warning(
+            "scheduler: could not read the time zone of organisation %s; seeding in UTC", organisation_id, exc_info=True
+        )
+        return "UTC"
+
+
 def seed_organisation(db: Session, organisation_id: str, jobs: dict[str, Job], *, catch_up: str, now: datetime) -> int:
     """Create the default schedule of every organisation-scoped job that ships a `default_cron`, for one organisation, once.
 
@@ -98,10 +114,7 @@ def seed_organisation(db: Session, organisation_id: str, jobs: dict[str, Job], *
     wanted = [j for j in jobs.values() if j.scope == "organisation" and j.default_cron and j.idempotent]
     if not wanted:
         return 0
-    try:
-        zone = organisation_timezone(db, organisation_id) or "UTC"
-    except OrganisationTimezoneUnavailableError:
-        zone = "UTC"
+    zone = _zone_or_utc(db, organisation_id)
     created = 0
     for job in wanted:
         try:
