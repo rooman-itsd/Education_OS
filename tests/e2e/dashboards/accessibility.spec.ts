@@ -206,7 +206,7 @@ async function acknowledgePrivacyNotice(page: Page) {
 
 test.describe("the Privacy Notice shown on first sign-in", () => {
   test("is a named dialog that takes focus, keeps Tab inside it, ignores Escape and hands focus back once acknowledged", async ({ page }) => {
-    await signIn(page, users["teacher-trainee"]);
+    await signIn(page, users["teacher-trainee"], { acknowledgeNotice: false });
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog, "an accessible name").toHaveAccessibleName(/privacy notice/i);

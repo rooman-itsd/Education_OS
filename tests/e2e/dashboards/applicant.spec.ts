@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { organisationAdmin, type DashboardUser } from "./organisation";
+import { acknowledgePrivacyNotice } from "./privacy-notice";
 
 /**
  * Applicant dashboard (layout platform/identity/config/dashboards/applicant.yaml):
@@ -49,6 +50,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email", { exact: true }).fill(applicantEmail);
   await page.getByLabel("Password", { exact: true }).fill(APPLICANT.password);
   await page.getByRole("button", { name: "Sign in" }).click();
+  await acknowledgePrivacyNotice(page);
 }
 
 /** The panel a widget renders in, found by its heading. */
