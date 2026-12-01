@@ -75,6 +75,22 @@ order gives the same rows. `person_id` is stored as `student_id`. A student sign
 through `person_account`, and use the user id itself while no link is known (data allocated by user id, as in tests and
 dev data, keeps working). Not consumed (see the decisions page): `offering.updated` and `course.*` (no new values in the payload).
 
+## Erasure and export (DPDP, ADR-0009)
+- The module consumes `identity.user.erased` and `student-information.person.erased` (`personal_data.py`, run by
+  `application/consumers.py`). A learner's rows are keyed by the person id or the identity user id, so both are widened
+  through `person_account`; only subject columns are matched (`student_id`), never `marked_by`, `changed_by` or `opened_by`.
+- Anonymised: `section_member.student_name` and `registration_ref.student_name` become NULL; `attendance_record.remark`
+  becomes NULL; `record_change.reason` becomes `[erased]` (the column is NOT NULL); the person's audit entries lose
+  `before`, `after` and `reason`, and the session's "marked" audit entry drops the person's key.
+- Deleted: the person's `person_account` rows (they exist only to map ids).
+- Kept: every attendance record's status, date and class, and each correction's from and to status, time and who made it.
+  Attendance feeds exam eligibility (a legal and regulatory input), and the subject id stays, now naming a tombstone.
+  Audit entries keep actor, action, entity and time.
+- Idempotent (the event id is recorded in `processed_event`; a second erasure changes nothing). Not covered: the
+  outbox's already-published `attendance-record.updated` payloads (they carry the correction reason; the event bus owns
+  their retention), and a later enrolment event that carries `student_name` would cache the name again.
+- Export: `PERSON_DATA` on the `eos.person_data` entry point returns the person's rows of every table of the module.
+
 ## Tests
 Backend, from `modules/academics/timetable-attendance/backend` (a throwaway SQLite database, never a real one):
 ```

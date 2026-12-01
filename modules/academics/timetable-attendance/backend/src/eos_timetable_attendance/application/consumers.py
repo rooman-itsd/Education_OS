@@ -14,6 +14,7 @@ Implemented here:
 - `enrolment-registration.section-allocation.changed`    -> registration_ref.moves, then section_member
 - `academic-management.faculty-assignment.created`/`.ended` -> assignment_ref (who teaches an offering or a section;
   `faculty_id` is stored as `instructor_id`, see below)
+- `student-information.person.erased`, `identity.user.erased` -> personal_data.erase (DPDP, ADR-0009)
 - `student-information.person.account-linked`            -> person_account (which person a sign-in account is; a
   student's own `/me` reads map their user id to the `student_id` of section_member through it)
 
@@ -47,6 +48,7 @@ from datetime import date, datetime, timedelta
 from eos_core.tenant import resolve_organisation
 from sqlalchemy.orm import Session
 
+from .. import personal_data
 from ..domain.errors import DomainRuleError
 from ..domain.values import require_date, require_id, require_instant, require_text
 from ..infrastructure import repository as repo
@@ -79,6 +81,8 @@ REGISTRATION_CONFIRMED = f"{ENROLMENT}.course-registration.confirmed"
 REGISTRATION_WITHDRAWN = f"{ENROLMENT}.course-registration.withdrawn"
 SECTION_ALLOCATION_CHANGED = f"{ENROLMENT}.section-allocation.changed"
 ACCOUNT_LINKED = "student-information.person.account-linked"
+PERSON_ERASED = "student-information.person.erased"
+USER_ERASED = "identity.user.erased"
 
 SUPPORTED_VERSION = 1
 APPLIED, DUPLICATE, IGNORED, STALE = "applied", "duplicate", "ignored", "stale"
@@ -462,6 +466,27 @@ def _account_linked(db: Session, org: str, p: dict, occurred_at: datetime) -> st
     return APPLIED
 
 
+def _person_erased(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+    ids = [_id(p, "person_id")]
+    if p.get("identity_user_id") is not None:
+        ids.append(_id(p, "identity_user_id"))
+    personal_data.erase(db, org, ids)
+    return APPLIED
+
+
+def _user_erased(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+    personal_data.erase(db, org, [_id(p, "user_id")])
+    return APPLIED
+
+
+def on_person_erased(db: Session, event) -> str:
+    return _receive(db, event, _person_erased)
+
+
+def on_user_erased(db: Session, event) -> str:
+    return _receive(db, event, _user_erased)
+
+
 def on_term_created(db: Session, event) -> str:
     return _receive(db, event, _term_created)
 
@@ -531,4 +556,6 @@ CONSUMERS = {
     REGISTRATION_WITHDRAWN: on_registration_withdrawn,
     SECTION_ALLOCATION_CHANGED: on_section_allocation_changed,
     ACCOUNT_LINKED: on_account_linked,
+    PERSON_ERASED: on_person_erased,
+    USER_ERASED: on_user_erased,
 }
