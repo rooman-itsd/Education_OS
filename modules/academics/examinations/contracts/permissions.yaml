@@ -101,7 +101,7 @@ permissions:
     description: View examination reports for the organisation
 roles:
   - name: examinations-controller
-    description: Runs examinations for the organisation. Default for examination-staff and org-admin.
+    description: Runs examinations for the organisation. Held through the examination-staff dashboard layout (module_roles); org-admin does not hold it.
     grants:
       - examinations:exam-cycle:read
       - examinations:exam-cycle:manage

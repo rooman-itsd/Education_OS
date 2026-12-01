@@ -430,7 +430,7 @@ confirmed (Q13); until then the department-scoped keys are defined but their sco
 
 | Default module role | For profile role |
 |---|---|
-| `examinations-controller` | `examination-staff`, `org-admin` |
+| `examinations-controller` | `examination-staff` (`org-admin` does not hold it: its layout lists no examinations role; decision of 1 Dec 2026, no permission was added) |
 | `examinations-department-head` | `department-admin` |
 | `examinations-faculty` | `faculty` |
 | `examinations-student` | `student` |

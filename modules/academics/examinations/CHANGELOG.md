@@ -3,6 +3,9 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- The `examinations-controller` description (and the PRD's role table) said the role is a default of `org-admin`. It is not: a profile role holds a module role only through
+  `module_roles` of its dashboard layout, and only the `examination-staff` layout lists it. The wording now says so (decision of 1 Dec 2026: no permission added, `org-admin.yaml`
+  untouched, authorisation unchanged). Tests: `test_role_assignment.py` (org-admin holds no examinations key; examination-staff still holds every controller key).
 - Results lifecycle (issue #325, directions L and M): migration `ex_0013` adds `moderation_completed_at` and `moderation_completed_by` to `examinations_exam_paper`
   (nullable, no row changed). `completeModeration` (`POST /papers/{id}/moderation/complete`, the assigned moderator) is required before `lockMarks`
   (409 `moderation_not_completed`); after it `moderateMarks` answers 409 `moderation_completed`; the results-pending report's `awaiting_lock` stage now has
