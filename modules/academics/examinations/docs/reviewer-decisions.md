@@ -421,3 +421,10 @@ This replaces the module-owned approval stages of section 17 (D4). There is no c
 | Downgrade | Downgrading `ex_0012` drops the two columns; a row left `pending_approval` would need to be returned to `computed` first (its request lives in workflow) | none |
 | Not decided here | A revision of a published result is still done by the key `result:revise` without a workflow request (not asked for). Whether a revision should also be approved is open | Praveen, Himanshu |
 | Operations | Each organisation needs the chain `examinations.results` created in workflow before results can be submitted; until then the module says "Approval not set up". `apps/backend` wires the workflow hook only in the API process; the relay delivers the outcome events | Faizan |
+
+## 23. Session facts for the schedule widget (issue #325)
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Course facts | A session's papers carry `course_code` and `course_title` from the offering read model, as papers do; a paper whose offering has no row omits them (nothing is made up). `department_id` is not part of a session's paper | none |
+| `candidate_count` | The distinct students who are candidates of the session's papers and **not** `ineligible` (a `pending` candidate may still sit). Previously always 0. Whether a withheld hall ticket should reduce it is not decided | Praveen |

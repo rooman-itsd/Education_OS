@@ -3,6 +3,10 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Exam sessions now carry what the contract declares and the Exam schedule widget needs (found by the examination-staff e2e journey): each session paper has
+  `course_code` and `course_title` when the offering read model has them (omitted otherwise), and `candidate_count` is the number of distinct students who are
+  candidates of the session's papers and not ineligible (it was always 0). Tests: `test_api_session_facts.py`; the four examination-staff data journeys in
+  `tests/e2e/dashboards/examination-staff.spec.ts` (schedule, hall tickets issued, results pending, another organisation sees none of it) no longer `fixme`.
 - Results approval through platform/workflow (issue #325, approved direction A): migration `ex_0012` adds `approval_set_id` and
   `approval_request_id` to `examinations_result` (no row changes). `submitResultsForApproval` (`POST /exam-cycles/{id}/results/submit-for-approval`,
   key `result:submit`) replaces `approveResultsDepartment` and `approveResults` (removed, with the keys `result:approve-department` and
