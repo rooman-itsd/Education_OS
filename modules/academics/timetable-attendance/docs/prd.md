@@ -304,7 +304,7 @@ Modules check permission keys, never roles (ARCHITECTURE.md, Security), so a wid
 
 | Default module role | For profile role |
 |---|---|
-| `timetable-attendance-admin` | `org-admin` (academic / timetable admin) |
+| `timetable-attendance-admin` | none today: no layout lists it, so `org-admin` does not hold it and the role is assigned to a user directly (decision of 1 Dec 2026, no permission added) |
 | `timetable-attendance-department-head` | `department-admin` |
 | `timetable-attendance-faculty` | `faculty` |
 | `timetable-attendance-student` | `student` |
