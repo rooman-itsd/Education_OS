@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { addUser, organisationAdmin, type DashboardUser } from "./organisation";
+import { SITE, seedPlacement } from "./field-training-data";
+import { SUBMITTED_ITEM, seedAssessment, seedPortfolio } from "./portfolio-skills-data";
 import { signIn, standardPlan } from "./widgets";
 
 /**
@@ -431,4 +433,70 @@ test.describe("language (English and Hindi)", () => {
     await page.waitForTimeout(300);
     expect((await audit(page)).overflowX).toBeLessThanOrEqual(1);
   });
+});
+
+/**
+ * The teacher-education dashboards with data in them (issue #327). The loop above audits each dashboard as a new organisation's
+ * user meets it, with every widget empty; these are the same checks once the widgets list real records (a placement with verified
+ * hours, a portfolio item, an assessment): longer lines, lists and badges are where contrast, names and reflow break.
+ */
+test.describe("teacher-education dashboards with data", () => {
+  const populated = {} as Record<"teacher-trainee" | "mentor-teacher" | "practicum-coordinator", DashboardUser>;
+  const VISIBLE = {
+    "teacher-trainee": SITE,
+    "mentor-teacher": SUBMITTED_ITEM,
+    "practicum-coordinator": SITE,
+  } as const;
+
+  test.beforeAll(async ({ request }) => {
+    test.setTimeout(240_000);
+    const org = await organisationAdmin(request, { academyType: "teacher-education-college" });
+    await standardPlan(request, org.organisation.id);
+    populated["teacher-trainee"] = await addUser(request, org, "teacher-trainee");
+    populated["mentor-teacher"] = await addUser(request, org, "mentor-teacher");
+    populated["practicum-coordinator"] = await addUser(request, org, "practicum-coordinator");
+    const manager = await addUser(request, org, "portfolio-manager");
+    const skillAdmin = await addUser(request, org, "skill-progress-admin");
+    const who = { trainee: populated["teacher-trainee"], mentor: populated["mentor-teacher"], coordinator: populated["practicum-coordinator"] };
+    await seedPlacement(request, { coordinator: who.coordinator, supervisor: who.mentor, trainee: who.trainee }, { start: true, log: true, verify: true });
+    await seedPortfolio(request, { manager, mentor: who.mentor, trainee: who.trainee });
+    await seedAssessment(request, { admin: skillAdmin, mentor: who.mentor, trainee: who.trainee });
+  });
+
+  for (const role of ["teacher-trainee", "mentor-teacher", "practicum-coordinator"] as const) {
+    test.describe(`${role}`, () => {
+      test.beforeEach(async ({ page }) => {
+        await signIn(page, populated[role]);
+        await acknowledgePrivacyNotice(page);
+        await expect(page.getByText(VISIBLE[role]).first()).toBeVisible({ timeout: 30_000 }); // populated, not empty
+        await page.waitForLoadState("networkidle");
+      });
+
+      test("keeps the structure, names, keyboard focus and contrast of the empty dashboard", async ({ page }) => {
+        const a = await audit(page);
+        expect(a.mains, "main landmarks").toBe(1);
+        expect(a.h1, `level-one headings (levels: ${a.levels.join(",")})`).toBe(1);
+        expect(a.skippedLevels, "headings skip a level").toEqual([]);
+        expect(a.unnamed, "controls without an accessible name").toEqual([]);
+        expect(a.imagesWithoutAlt, "images without alt").toEqual([]);
+        const { missing } = await focusIndicators(page, 40);
+        expect(missing, "controls focused without a visible indicator").toEqual([]);
+        const { failures, judged } = await lowContrast(page);
+        expect(judged, "text nodes judged").toBeGreaterThan(10);
+        expect(failures, "text below 4.5:1 (3:1 for large text)").toEqual([]);
+      });
+
+      for (const [label, width, height] of [
+        ["320 CSS pixels wide", 320, 720],
+        ["200% zoom (a 640 pixel window)", 640, 720],
+      ] as const) {
+        test(`does not scroll sideways at ${label}`, async ({ page }) => {
+          await page.setViewportSize({ width, height });
+          await page.waitForTimeout(400);
+          const a = await audit(page);
+          expect(a.overflowX, "pixels of horizontal overflow").toBeLessThanOrEqual(1);
+        });
+      }
+    });
+  }
 });
