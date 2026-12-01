@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
-from ..application import service
+from ..application import people, service
 from ..application.service import ExportRateLimitedError, TenancyError
 
 router = APIRouter(tags=["tenancy"])
@@ -392,3 +392,47 @@ def admin_purge(
         return service.purge_organisation(db, org_id, actor=p.user_id, force=bool(body and body.force))
     except TenancyError as e:
         raise _err(e) from e
+
+
+# ---- per-person export (DPDP s.11, gap D8; ADR-0009) ----
+
+
+def _person_download(doc: dict) -> Response:
+    who = doc["person"]["person_id"] or doc["person"]["user_id"]
+    filename = f"person-{who}-export-{doc['exported_at'][:10]}.json"
+    return Response(
+        content=json.dumps(doc, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/organisation/people/export")
+def person_export(
+    person_id: str | None = Query(default=None, max_length=64),
+    user_id: str | None = Query(default=None, max_length=64),
+    p: Principal = Depends(require("tenancy:person:export", organisation=True)),
+    db: Session = Depends(get_db),
+):
+    """Everything own organisation holds about one person (DPDP s.11), named by person id, user id or both."""
+    try:
+        doc = people.export_person(db, p.organisation_id, person_id=person_id, user_id=user_id, actor=p.user_id)
+    except TenancyError as e:
+        raise _err(e) from e
+    return _person_download(doc)
+
+
+@router.get("/admin/organisations/{org_id}/people/export")
+def admin_person_export(
+    org_id: str,
+    person_id: str | None = Query(default=None, max_length=64),
+    user_id: str | None = Query(default=None, max_length=64),
+    p: Principal = Depends(require("platform:organisation:export")),
+    db: Session = Depends(get_db),
+):
+    """The same document for any organisation, for a super admin answering a request through the operator."""
+    try:
+        doc = people.export_person(db, org_id, person_id=person_id, user_id=user_id, actor=p.user_id)
+    except TenancyError as e:
+        raise _err(e) from e
+    return _person_download(doc)

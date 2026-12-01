@@ -34,6 +34,12 @@ events:
   - name: tenancy.organisation.exported
     description: The organisation's data export (DPDP) was downloaded, by a super admin (self_service false) or by one of the organisation's own administrators through GET /organisation/export (self_service true). The actor is that user.
     payload: { organisation_id: uuid, actor: uuid, self_service: boolean, tables: integer, rows: integer }
+  - name: tenancy.person.exported
+    description: >-
+      An organisation admin or a super admin downloaded everything held about one person (DPDP s.11; ADR-0009). The
+      actor is the one who exported. Ids and counts only, never the data: person_id and user_id as named in the request
+      (either may be null).
+    payload: { organisation_id: uuid, actor: uuid, person_id: "uuid?", user_id: "uuid?", tables: integer, rows: integer }
   - name: tenancy.organisation.deletion_requested
     description: A super admin asked for the organisation to be deleted. It is archived now and purged after delete_after (EOS_ORGANISATION_RETENTION_DAYS, default 30) unless restored first.
     payload: { organisation_id: uuid, reason: string, delete_after: date-time, requested_by: uuid }

@@ -3,6 +3,15 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Per-person export (DPDP s.11, gap D8, #148; ADR-0009). `GET /organisation/people/export?person_id=&user_id=`
+  (new key `tenancy:person:export`, org-admin) and `GET /admin/organisations/{id}/people/export` (super admin,
+  `platform:organisation:export`) return one JSON document about one person, named by the student-information person
+  id, the identity user id or both: each module's contribution from the new `eos.person_data` entry point (and its
+  `resolve`, which maps a person to the linked account and back), the person's `identity_user` row with secrets
+  redacted, and every other organisation table's rows whose subject column (`person_id`, `student_id`, `user_id`,
+  `identity_user_id`, `applicant_user_id`, ...) holds one of the ids. A failing contributor is listed in `incomplete`.
+  Reads in a session that begins in the organisation's scope (row-level security applies). Event
+  `tenancy.person.exported` (ids and counts). Contract 0.7.0 (additive; #757 and #760 take 0.5.0 and 0.6.0).
 - Organisation administrators download their own organisation's export (DPDP, gap D12). `GET /organisation/export`
   returns the super admin's export document (same code path and format, `schema_version` 1) for the caller's
   organisation only, taken from the token. New key `tenancy:organisation:export`, granted to `org-admin`. At most
