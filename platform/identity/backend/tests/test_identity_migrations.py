@@ -8,11 +8,11 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from eos_core.db import Base
-from eos_identity.domain.models import User
+from eos_identity.domain.models import DataRequest, NoticeAcknowledgement, User
 from sqlalchemy import create_engine, inspect
 
 DB_DIR = Path(__file__).resolve().parents[2] / "db"
-TABLES = {User.__tablename__}
+TABLES = {User.__tablename__, NoticeAcknowledgement.__tablename__, DataRequest.__tablename__}
 
 
 def _config(url: str) -> Config:

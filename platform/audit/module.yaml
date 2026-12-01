@@ -45,6 +45,9 @@ consumes_events:
   - identity.user.disabled
   - identity.user.enabled
   - identity.user.erased
+  - identity.notice.acknowledged
+  - identity.data_request.submitted
+  - identity.data_request.closed
   - student-information.person.erased
   - student-information.person.status-changed
   - student-information.person.account-linked

@@ -30,3 +30,15 @@ events:
       resolve; the password, the Keycloak link and the roles are gone and the user can never sign in again. A
       module that holds personal data keyed by this user id should erase or anonymise it on this event. Payload:
       user_id, erased_at (ISO 8601, UTC).
+  - name: identity.notice.acknowledged
+    description: >-
+      A user acknowledged the Privacy Notice (POST /me/notice/acknowledge; DPDP gap D16), once per version. Payload:
+      user_id, version.
+  - name: identity.data_request.submitted
+    description: >-
+      A user filed a data request (POST /me/data-requests): withdrawal of consent, nomination, access, correction,
+      erasure or other. Payload: request_id, user_id, type. Never the details, which may hold personal data.
+  - name: identity.data_request.closed
+    description: >-
+      An org admin closed a data request (POST /data-requests/{request_id}/close). Payload: request_id, user_id, type.
+      Never the note.

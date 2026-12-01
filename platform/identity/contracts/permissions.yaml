@@ -17,7 +17,25 @@ permissions:
       Erase a user of own organisation (DPDP s.12(3)): the row stays as a tombstone so other modules' references and
       the audit trail keep their meaning, its personal fields are cleared, sign-in is removed for good, and
       identity.user.erased tells the modules to erase what they hold. Never the organisation's last active admin.
+  - key: identity:self:privacy
+    description: >-
+      Read and acknowledge the Privacy Notice in force, and file and list one's own data requests (withdrawal of
+      consent, nomination, access, correction, erasure; DPDP gap D16). Every organisation user holds it.
+  - key: identity:data-request:read
+    description: List own organisation's data requests, for its Grievance Officer and admins.
+  - key: identity:data-request:manage
+    description: Close a data request of own organisation with a note on what was done.
 roles:
+  - name: member
+    description: >-
+      Implicit. Every active organisation user holds it beside their assigned roles
+      (platform/tenancy/contracts/permissions.yaml). Their own notice and data requests.
+    grants: [identity:self:privacy]
   - name: org-admin
     description: Organisation administrator, created at registration. Scoped to one organisation.
-    grants: [identity:user:read, identity:user:manage, identity:user:erase]
+    grants:
+      - identity:user:read
+      - identity:user:manage
+      - identity:user:erase
+      - identity:data-request:read
+      - identity:data-request:manage

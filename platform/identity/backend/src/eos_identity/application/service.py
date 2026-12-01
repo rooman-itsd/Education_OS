@@ -12,7 +12,7 @@ from eos_core.tenant import get_current_organisation, organisation_scope, platfo
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from ..domain.models import User
+from ..domain.models import DataRequest, NoticeAcknowledgement, User
 
 
 class AuthError(Exception):
@@ -61,6 +61,13 @@ class OrganisationHooks:
 
     def user_limit(self, db: Session, organisation_id: str) -> int | None:  # noqa: ARG002
         """The plan's ceiling on active users of the organisation; None (the default) is no ceiling."""
+        return None
+
+    def notice_version(self) -> str | None:
+        """The Privacy Notice version in force. apps/backend wires tenancy's `terms_version` (EOS_TERMS_VERSION, else
+        DEFAULT_TERMS_VERSION, which equals the public site's LEGAL_VERSION), the version a registration records, so
+        identity keeps no copy of it. None (the default, identity without tenancy): there is no notice to
+        acknowledge."""
         return None
 
 
@@ -482,9 +489,140 @@ def erase_user(db: Session, *, organisation_id: str, user_id: str, actor: str | 
     user.oidc_subject = None
     user.roles = []
     user.status = ERASED
+    # The user's data requests stay in the register (what was asked and how it was closed is the organisation's
+    # record of handling it), but their free-text details may hold personal data: cleared with the rest (D16).
+    with organisation_scope(organisation_id):
+        q = select(DataRequest).where(DataRequest.organisation_id == organisation_id, DataRequest.user_id == user.id)
+        for req in db.scalars(scoped(db, q, DataRequest)):
+            req.details = ""
     db.flush()
     erased_at = utcnow().isoformat()
     events.publish(
         db, "identity.user.erased", organisation_id, {"user_id": user.id, "erased_at": erased_at}, actor=actor
     )
     return user
+
+
+# ---- Privacy Notice and data requests (DPDP gap D16) ------------------------------------------------------------
+
+
+class NoticeVersionChangedError(Exception):
+    """The version acknowledged is not the one in force (or no notice is configured)."""
+
+
+class DataRequestNotFoundError(Exception):
+    """No such data request in the organisation."""
+
+
+class DataRequestClosedError(Exception):
+    """The data request is already closed."""
+
+
+DATA_REQUEST_TYPES = ("withdraw_consent", "nominate", "access", "correction", "erasure", "other")
+OPEN, CLOSED = "open", "closed"
+
+
+def current_notice_version() -> str | None:
+    version = hooks.notice_version()
+    return (version or "").strip()[:40] or None
+
+
+def _acknowledgement(db: Session, organisation_id: str, user_id: str, version: str) -> NoticeAcknowledgement | None:
+    with organisation_scope(organisation_id):
+        q = select(NoticeAcknowledgement).where(
+            NoticeAcknowledgement.organisation_id == organisation_id,
+            NoticeAcknowledgement.user_id == user_id,
+            NoticeAcknowledgement.version == version,
+        )
+        return db.scalar(scoped(db, q, NoticeAcknowledgement))
+
+
+def notice_status(db: Session, *, organisation_id: str, user_id: str) -> dict:
+    """The notice version in force and whether this user acknowledged that version (an older one does not count)."""
+    version = current_notice_version()
+    ack = _acknowledgement(db, organisation_id, user_id, version) if version else None
+    if ack is not None:
+        return ack.to_dict()
+    return {"version": version, "acknowledged": False, "acknowledged_at": None}
+
+
+def acknowledge_notice(db: Session, *, organisation_id: str, user_id: str, version: str) -> dict:
+    """Record that the user read `version`, which must be the version in force. Idempotent per version: a second
+    acknowledgement changes nothing and publishes nothing."""
+    current = current_notice_version()
+    if current is None or version.strip() != current:
+        raise NoticeVersionChangedError(f"the Privacy Notice in force is version {current or 'none'}")
+    ack = _acknowledgement(db, organisation_id, user_id, current)
+    if ack is None:
+        ack = NoticeAcknowledgement(
+            organisation_id=organisation_id, user_id=user_id, version=current, acknowledged_at=utcnow()
+        )
+        db.add(ack)
+        db.flush()
+        events.publish(
+            db, "identity.notice.acknowledged", organisation_id, {"user_id": user_id, "version": current}, actor=user_id
+        )
+    return ack.to_dict()
+
+
+def _request_event(db: Session, name: str, req: DataRequest, actor: str | None) -> None:
+    # ids and the type only: the details and the note may hold personal data, and the audit record is permanent
+    payload = {"request_id": req.id, "user_id": req.user_id, "type": req.type}
+    events.publish(db, name, req.organisation_id, payload, actor=actor)
+
+
+def submit_data_request(db: Session, *, organisation_id: str, user_id: str, kind: str, details: str) -> DataRequest:
+    """Record a data principal's request with status `open` for the organisation's Grievance Officer and admins. A
+    register entry, not an action: nothing is erased, withdrawn or changed here."""
+    if kind not in DATA_REQUEST_TYPES:
+        raise ValueError(f"unknown data request type {kind!r}")
+    req = DataRequest(organisation_id=organisation_id, user_id=user_id, type=kind, details=details.strip(), status=OPEN)
+    db.add(req)
+    db.flush()
+    _request_event(db, "identity.data_request.submitted", req, user_id)
+    return req
+
+
+def list_own_data_requests(db: Session, *, organisation_id: str, user_id: str) -> list[DataRequest]:
+    with organisation_scope(organisation_id):
+        q = select(DataRequest).where(DataRequest.organisation_id == organisation_id, DataRequest.user_id == user_id)
+        return list(db.scalars(scoped(db, q, DataRequest).order_by(DataRequest.created_at.desc())))
+
+
+def list_data_requests(db: Session, *, organisation_id: str, status: str | None = None) -> list[dict]:
+    """The organisation's requests, newest first, each with the filer's id, name and email (`requester`), which
+    identity holds. Filtered by the organisation itself as well as by scope and, on Postgres, row-level security."""
+    with organisation_scope(organisation_id):
+        q = select(DataRequest).where(DataRequest.organisation_id == organisation_id)
+        if status:
+            q = q.where(DataRequest.status == status)
+        rows = list(db.scalars(scoped(db, q, DataRequest).order_by(DataRequest.created_at.desc())))
+        ids = {r.user_id for r in rows}
+        people = {}
+        if ids:
+            uq = select(User).where(User.organisation_id == organisation_id, User.id.in_(ids))
+            people = {u.id: u for u in db.scalars(scoped(db, uq, User))}
+    out = []
+    for r in rows:
+        u = people.get(r.user_id)
+        requester = {"id": r.user_id, "name": u.name, "email": u.email} if u else {"id": r.user_id}
+        out.append({**r.to_dict(), "requester": requester})
+    return out
+
+
+def close_data_request(db: Session, *, organisation_id: str, request_id: str, actor: str, note: str) -> DataRequest:
+    """Close a request with a note on what the organisation did. Another organisation's request is not found."""
+    with organisation_scope(organisation_id):
+        q = select(DataRequest).where(DataRequest.id == request_id, DataRequest.organisation_id == organisation_id)
+        req = db.scalar(scoped(db, q, DataRequest))
+    if req is None:
+        raise DataRequestNotFoundError("data request not found")
+    if req.status == CLOSED:
+        raise DataRequestClosedError("the data request is already closed")
+    req.status = CLOSED
+    req.closed_at = utcnow()
+    req.closed_by = actor
+    req.resolution_note = note.strip()
+    db.flush()
+    _request_event(db, "identity.data_request.closed", req, actor)
+    return req
