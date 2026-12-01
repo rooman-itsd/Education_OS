@@ -385,7 +385,7 @@ the matching `-all` key.
 
 | Default module role | For profile role |
 |---|---|
-| `lms-admin` | `org-admin` |
+| `lms-admin` | none today: no layout lists it, so `org-admin` does not hold it and the role is assigned to a user directly (decision of 1 Dec 2026, no permission added) |
 | `lms-department-head` | `department-admin` |
 | `lms-instructor` | `faculty` |
 | `lms-student` | `student` |

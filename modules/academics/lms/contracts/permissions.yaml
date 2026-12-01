@@ -76,7 +76,7 @@ permissions:
     description: View coursework activity reports for the organisation
 roles:
   - name: lms-admin
-    description: Administers lms for the organisation. Default for org-admin.
+    description: Administers lms for the organisation. No dashboard layout lists it, so no profile role holds it today (org-admin does not); it is assigned to a user directly.
     grants:
       - lms:course-space:read-own
       - lms:course-space:read-all
