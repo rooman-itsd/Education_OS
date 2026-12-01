@@ -1,6 +1,6 @@
 [project]
 name = "eos-timetable-attendance"
-version = "0.1.0"
+version = "0.2.0"
 description = "Education OS module: timetable-attendance (backend)"
 requires-python = ">=3.12"
 dependencies = [
@@ -15,10 +15,14 @@ test = ["pytest>=8", "pyyaml"]
 
 # The FR-11 job for platform/scheduler, and the events it reacts to (platform/event-bus).
 [project.entry-points."eos.scheduler_jobs"]
-timetable-attendance = "eos_timetable_attendance.application.auto_close:JOBS"
+timetable-attendance = "eos_timetable_attendance.application.jobs:JOBS"
 
 [project.entry-points."eos.event_consumers"]
 timetable-attendance = "eos_timetable_attendance.application.consumers:CONSUMERS"
+
+# platform/tenancy's per-person export finds what this module holds about a person here (ADR-0009).
+[project.entry-points."eos.person_data"]
+timetable-attendance = "eos_timetable_attendance.personal_data:PERSON_DATA"
 
 [build-system]
 requires = ["setuptools>=68"]

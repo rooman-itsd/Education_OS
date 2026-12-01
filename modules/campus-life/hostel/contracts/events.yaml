@@ -47,3 +47,8 @@ events:
   - name: hostel.notice.published
     description: A notice was published to one hostel or to every hostel (hostel_id null). Notification may alert residents.
     payload: { organisation_id: uuid, notice_id: uuid, hostel_id: uuid, title: string }
+consumes:
+  - name: identity.user.erased
+    reason: Erase or anonymise what the module holds about that user as a resident (DPDP s.12(3), ADR-0009).
+  - name: student-information.person.erased
+    reason: Erase or anonymise what the module holds about that person, by person id and linked account (DPDP s.12(3), ADR-0009).

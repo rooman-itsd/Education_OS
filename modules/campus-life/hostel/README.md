@@ -38,6 +38,18 @@ What it needs from the host repo:
   `apps/backend/config/modules.enabled.yaml` (#258). The widgets are registered from
   `apps/frontend/config/modules.enabled.yaml` (#233).
 
+## Erasure and export (DPDP, ADR-0009)
+- Consumes `identity.user.erased` and `student-information.person.erased` (the latter once it ships); matches the
+  event's person id and linked account id against `person_id`, never against `recorded_by`, `decided_by`, `warden_ids`.
+- **Deleted:** the person's visits (the visitor log exists only for the resident and their visitor; nothing refers to it).
+- **Anonymised:** allocations keep room, bed, dates and status (occupancy history) and lose name and notes;
+  leave requests keep dates, status and gate times and lose name and contact phone, destination and reason become
+  `[erased]`, the warden's decision reason is cleared.
+- **Kept:** discipline incidents are safety records, so category, dates and status stay; description becomes
+  `[erased]` and action taken is cleared. Audit entries hold ids and actions only, so they stay unchanged.
+- Idempotent: replaying an event or erasing twice changes nothing more. The export (`eos.person_data`) returns the
+  person's rows in every table (what remains after an erasure).
+
 ## Run the checks
 ```
 pip install -e modules/campus-life/hostel/backend[test]       # into the repo .venv

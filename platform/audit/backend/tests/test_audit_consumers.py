@@ -103,6 +103,30 @@ def test_a_redelivered_event_records_nothing_twice():
     assert (rec.entity_type, rec.entity_id, rec.actor) == ("request", "req-1", "u-1")
 
 
+def test_workflow_step_overdue_is_audited():
+    org = str(uuid.uuid4())
+    e = event(
+        "workflow.step.overdue",
+        org,
+        {
+            "request_id": "req-overdue-1",
+            "chain_code": "leave-approval",
+            "step_order": 1,
+            "step_name": "Department Head",
+            "approver_role": "department-admin",
+            "overdue_seconds": 3600,
+        },
+    )
+    deliver(e)
+    (rec,) = records(org)
+    assert (rec.module, rec.action, rec.entity_type, rec.entity_id) == (
+        "workflow",
+        "step.overdue",
+        "step",
+        "req-overdue-1",
+    )
+
+
 def test_a_super_admin_action_is_also_recorded_at_platform_level():
     org = str(uuid.uuid4())
     e = event(
@@ -384,3 +408,21 @@ def test_purging_an_organisation_redacts_its_trail_but_keeps_the_facts():
 
 def test_the_purge_event_is_handled_by_the_purge_handler():
     assert consumers.CONSUMERS["tenancy.organisation.purged"] is consumers.on_purged
+
+
+def test_a_guardian_consent_change_is_recorded_and_a_named_person_update_is_not():
+    """DPDP D7 (#690): who recorded or withdrew a minor's guardian consent, and when, is audited. person.created and
+    person.updated are not: they carry names, and an audit record can never be erased."""
+    org, person, registrar = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    payload = {
+        "organisation_id": org,
+        "person_id": person,
+        "guardian_consent_obtained": True,
+        "obtained_on": "2026-11-30",
+    }
+    deliver(event("student-information.person.guardian-consent-changed", org, payload, actor=registrar))
+    assert "student-information.person.updated" not in consumers.CONSUMERS
+    assert "student-information.person.created" not in consumers.CONSUMERS
+    (rec,) = records(org)
+    assert (rec.module, rec.action) == ("student-information", "person.guardian-consent-changed")
+    assert rec.actor == registrar

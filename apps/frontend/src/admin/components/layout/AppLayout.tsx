@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation } from '../../lib/router';
 import { X } from '../../lib/icons';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
+import { TermsBanner } from './TermsBanner';
 import { useOrganisation } from '../../lib/organisation';
 import { useAuth } from '../../lib/auth';
 
@@ -53,6 +54,7 @@ export const AppLayout: React.FC = () => {
             </button>
           </div>
         )}
+        <TermsBanner session={session} />
         <Topbar onToggleMobileMenu={() => setMobileMenuOpen(!mobileMenuOpen)} />
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">

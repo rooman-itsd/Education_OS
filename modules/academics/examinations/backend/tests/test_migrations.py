@@ -33,9 +33,17 @@ def _upgraded():
     return cfg, create_engine(url)
 
 
-def test_the_chain_is_ex_0001_to_ex_0005_with_one_head():
+def test_the_chain_is_ex_0001_to_ex_0013_with_one_head():
     script = ScriptDirectory.from_config(_config("sqlite://"))
-    assert script.get_heads() == ["ex_0005"]
+    assert script.get_heads() == ["ex_0013"]
+    assert script.get_revision("ex_0013").down_revision == "ex_0012"
+    assert script.get_revision("ex_0012").down_revision == "ex_0011"
+    assert script.get_revision("ex_0011").down_revision == "ex_0010"
+    assert script.get_revision("ex_0010").down_revision == "ex_0009"
+    assert script.get_revision("ex_0009").down_revision == "ex_0008"
+    assert script.get_revision("ex_0008").down_revision == "ex_0007"
+    assert script.get_revision("ex_0007").down_revision == "ex_0006"
+    assert script.get_revision("ex_0006").down_revision == "ex_0005"
     assert script.get_revision("ex_0005").down_revision == "ex_0004"
     assert script.get_revision("ex_0004").down_revision == "ex_0003"
     assert script.get_revision("ex_0003").down_revision == "ex_0002"
@@ -224,6 +232,12 @@ def test_the_migration_creates_every_model_table_and_no_other():
         ("*_0001_initial.py", "ex_0001", "TABLES"),
         ("*_0004_offering_ref_consumers.py", "ex_0004", "NEW_TABLES"),
         ("*_0005_candidate_table.py", "ex_0005", "TABLE"),
+        ("*_0006_mark_entry.py", "ex_0006", "TABLE"),
+        ("*_0007_registration_ref.py", "ex_0007", "TABLE"),
+        ("*_0008_result.py", "ex_0008", "TABLE"),
+        ("*_0009_hall_ticket.py", "ex_0009", "TABLE"),
+        ("*_0010_person_account.py", "ex_0010", "TABLE"),
+        ("*_0011_person_status.py", "ex_0011", "TABLE"),
     ):
         path = next((DB_DIR / "migrations" / "versions").glob(pattern))
         spec = util.spec_from_file_location(name, path)
@@ -235,7 +249,7 @@ def test_the_migration_creates_every_model_table_and_no_other():
 
 
 def test_every_model_table_is_prefixed_and_tenant_scoped():
-    assert len(TABLES) == 13
+    assert len(TABLES) == 19
     for table in TABLES:
         assert table.name.startswith(PREFIX), table.name
         assert "organisation_id" in table.columns, table.name
@@ -243,15 +257,12 @@ def test_every_model_table_is_prefixed_and_tenant_scoped():
 
 
 def test_no_table_for_a_decision_that_is_not_taken():
-    """Hall tickets, marks, results and the registration read model depend on eligibility, whose rules are unresolved;
-    they are a later slice. The candidate table is schema only and is the one table that carries `student_id` (the
-    canonical `person_id`)."""
+    """The tables that carry `student_id` (the canonical `person_id`) are the candidate, result and hall-ticket ones (the canonical `person_id`), and the registration read model carries the same id
+    as `person_id`."""
     names = {t.name for t in TABLES}
-    for blocked in ("hall_ticket", "mark_entry", "result", "registration_ref"):
-        assert f"{PREFIX}{blocked}" not in names
-    assert f"{PREFIX}candidate" in names
+    assert {f"{PREFIX}candidate", f"{PREFIX}mark_entry", f"{PREFIX}registration_ref"} <= names
     for table in TABLES:
-        if table.name != f"{PREFIX}candidate":
+        if table.name not in (f"{PREFIX}candidate", f"{PREFIX}result", f"{PREFIX}hall_ticket"):
             assert "student_id" not in table.columns, table.name
 
 
@@ -339,8 +350,17 @@ def test_ex_0003_downgrade_removes_only_its_two_indexes():
     command.downgrade(cfg, "ex_0002")
     with engine.connect() as conn:
         after = {i["name"] for i in inspect(conn).get_indexes(f"{PREFIX}exam_duty")}
-        # the tables of ex_0004 and ex_0005 go with them
-        other_tables = {t.name for t in TABLES} - {f"{PREFIX}processed_event", f"{PREFIX}candidate"}
+        # the tables of ex_0004, ex_0005, ex_0006 and ex_0007 go with them
+        other_tables = {t.name for t in TABLES} - {
+            f"{PREFIX}processed_event",
+            f"{PREFIX}candidate",
+            f"{PREFIX}mark_entry",
+            f"{PREFIX}registration_ref",
+            f"{PREFIX}result",
+            f"{PREFIX}hall_ticket",
+            f"{PREFIX}person_account",
+            f"{PREFIX}person_status",
+        }
         assert other_tables <= set(inspect(conn).get_table_names())
     assert before - after == DUTY_INDEXES and after <= before  # nothing else went, nothing came
 
@@ -470,7 +490,15 @@ def test_ex_0005_creates_only_the_candidate_table_with_the_approved_columns():
     with engine.connect() as conn:
         names = set(inspect(conn).get_table_names())
         assert CANDIDATE not in names
-        assert {t.name for t in TABLES} - {CANDIDATE} <= names  # nothing else went
+        assert {t.name for t in TABLES} - {
+            CANDIDATE,
+            f"{PREFIX}mark_entry",
+            f"{PREFIX}registration_ref",
+            f"{PREFIX}result",
+            f"{PREFIX}hall_ticket",
+            f"{PREFIX}person_account",
+            f"{PREFIX}person_status",
+        } <= names  # nothing else went
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
         assert CANDIDATE in inspect(conn).get_table_names()
@@ -532,3 +560,318 @@ def test_postgres_ex_0005_sql_creates_the_candidate_table_with_rls_and_drops_onl
     assert f"ALTER TABLE {CANDIDATE} FORCE ROW LEVEL SECURITY;" in created
     assert f"CREATE POLICY tenant_isolation ON {CANDIDATE}" in created and created.count("CREATE POLICY") == 1
     assert [n for n in re.findall(r"DROP TABLE (\w+)", dropped) if "alembic" not in n] == [CANDIDATE]
+
+
+# ------------------------------------------------------------------------------------------------ ex_0006: mark entry
+
+MARK_ENTRY = f"{PREFIX}mark_entry"
+MARK_COLUMNS = {  # name: (type name, length, precision/scale, nullable)
+    "id": ("VARCHAR", 36, None, False),
+    "organisation_id": ("VARCHAR", 36, None, True),  # the module's tenant convention (TenantMixin)
+    "created_at": ("DATETIME", None, None, False),
+    "candidate_id": ("VARCHAR", 36, None, False),
+    "marks_obtained": ("NUMERIC", None, (8, 2), True),
+    "absent": ("BOOLEAN", None, None, False),
+    "entered_by": ("VARCHAR", 36, None, False),
+    "entered_at": ("DATETIME", None, None, False),
+    "moderation_delta": ("NUMERIC", None, (8, 2), True),
+    "moderation_reason": ("VARCHAR", 500, None, True),
+    "moderated_by": ("VARCHAR", 36, None, True),
+    "status": ("VARCHAR", 20, None, False),
+}
+
+
+def test_ex_0006_creates_only_the_mark_entry_table_with_the_prd_columns():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, MARK_ENTRY)
+        assert set(columns) == set(MARK_COLUMNS)
+        for name, (type_name, length, scale, nullable) in MARK_COLUMNS.items():
+            column = columns[name]
+            assert type(column["type"]).__name__.upper() == type_name, name
+            assert getattr(column["type"], "length", None) == length, name
+            if scale:
+                assert (column["type"].precision, column["type"].scale) == scale, name
+            assert column["nullable"] is nullable, name
+            assert column["default"] is None, name  # no database default on any column
+        inspector = inspect(conn)
+        assert inspector.get_pk_constraint(MARK_ENTRY)["constrained_columns"] == ["id"]
+        uniques = {u["name"]: u["column_names"] for u in inspector.get_unique_constraints(MARK_ENTRY)}
+        assert uniques == {"uq_examinations_mark_entry_candidate": ["candidate_id"]}
+        foreign_keys = {
+            fk["constrained_columns"][0]: (fk["referred_table"], fk["referred_columns"])
+            for fk in inspector.get_foreign_keys(MARK_ENTRY)
+        }
+        assert foreign_keys == {"candidate_id": (f"{PREFIX}candidate", ["id"])}  # inside the module
+        assert {i["name"]: i["column_names"] for i in inspector.get_indexes(MARK_ENTRY)} == {
+            f"ix_{MARK_ENTRY}_organisation_id": ["organisation_id"]
+        }
+    command.downgrade(cfg, "ex_0005")
+    with engine.connect() as conn:
+        names = set(inspect(conn).get_table_names())
+        assert MARK_ENTRY not in names and f"{PREFIX}candidate" in names  # only its own table went
+        assert {t.name for t in TABLES} - {
+            MARK_ENTRY,
+            f"{PREFIX}registration_ref",
+            f"{PREFIX}result",
+            f"{PREFIX}hall_ticket",
+            f"{PREFIX}person_account",
+            f"{PREFIX}person_status",
+        } <= names
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert MARK_ENTRY in inspect(conn).get_table_names()
+
+
+def test_the_mark_entry_model_has_the_columns_and_no_defaults_of_the_migration():
+    table = next(t for t in TABLES if t.name == MARK_ENTRY)
+    assert set(table.columns.keys()) == set(MARK_COLUMNS)
+    for column in table.columns:
+        assert column.server_default is None, column.name
+        if column.name not in {"id", "created_at", "absent"}:
+            assert column.default is None, column.name
+
+
+# ------------------------------------------------------------------------------------------ ex_0007: registration ref
+REGISTRATION_REF = f"{PREFIX}registration_ref"
+
+
+def test_ex_0007_creates_only_the_registration_ref_table_and_downgrades_cleanly():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, REGISTRATION_REF)
+        assert {n: c["nullable"] for n, c in columns.items()} == {
+            "id": False,
+            "organisation_id": True,  # the TenantMixin column; the unique key below names it
+            "created_at": False,
+            "registration_id": False,
+            "person_id": False,
+            "course_offering_id": False,
+            "academic_period_id": True,  # filled by the confirmation, which can arrive after a withdrawal
+            "registration_type": True,
+            "status": False,
+            "confirmed_at": True,
+            "withdrawn_at": True,
+        }
+        inspector = inspect(conn)
+        uniques = {u["name"]: u["column_names"] for u in inspector.get_unique_constraints(REGISTRATION_REF)}
+        assert uniques == {"uq_examinations_registration_ref": ["organisation_id", "registration_id"]}
+        assert not inspector.get_foreign_keys(REGISTRATION_REF)  # a read model of another module's rows: no foreign key
+    command.downgrade(cfg, "ex_0006")
+    with engine.connect() as conn:
+        names = set(inspect(conn).get_table_names())
+        assert (
+            REGISTRATION_REF not in names
+            and {t.name for t in TABLES}
+            - {
+                REGISTRATION_REF,
+                f"{PREFIX}result",
+                f"{PREFIX}hall_ticket",
+                f"{PREFIX}person_account",
+                f"{PREFIX}person_status",
+            }
+            <= names
+        )
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert REGISTRATION_REF in inspect(conn).get_table_names()
+
+
+# ------------------------------------------------------------------------------------------ ex_0008: result
+
+RESULT = f"{PREFIX}result"
+
+
+def test_ex_0008_creates_only_the_result_table_and_downgrades_cleanly():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, RESULT)
+        assert {n for n, c in columns.items() if not c["nullable"]} == {
+            "id",
+            "created_at",
+            "exam_cycle_id",
+            "student_id",
+            "course_offering_id",
+            "version",
+            "components",
+            "weighted_percent",
+            "grade",
+            "grade_point",
+            "passed",
+            "status",
+        }
+        assert columns["organisation_id"]["nullable"]  # the TenantMixin column; the unique key below names it
+        inspector = inspect(conn)
+        uniques = {u["name"]: u["column_names"] for u in inspector.get_unique_constraints(RESULT)}
+        assert uniques == {
+            "uq_examinations_result_version": [
+                "organisation_id",
+                "exam_cycle_id",
+                "student_id",
+                "course_offering_id",
+                "version",
+            ]
+        }
+        foreign_keys = {f["constrained_columns"][0]: f["referred_table"] for f in inspector.get_foreign_keys(RESULT)}
+        assert foreign_keys == {"exam_cycle_id": f"{PREFIX}exam_cycle"}  # inside the module
+        assert {i["name"] for i in inspector.get_indexes(RESULT)} == {
+            f"ix_{RESULT}_organisation_id",
+            f"ix_{RESULT}_cycle",
+            f"ix_{RESULT}_student",
+            f"ix_{RESULT}_approval_set_id",  # ex_0012
+        }
+    command.downgrade(cfg, "ex_0007")
+    with engine.connect() as conn:
+        names = set(inspect(conn).get_table_names())
+        assert (
+            RESULT not in names
+            and {t.name for t in TABLES}
+            - {RESULT, f"{PREFIX}hall_ticket", f"{PREFIX}person_account", f"{PREFIX}person_status"}
+            <= names
+        )  # only its own table went
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert RESULT in inspect(conn).get_table_names()
+
+
+# ------------------------------------------------------------------------------------------ ex_0009: hall ticket
+
+HALL_TICKET = f"{PREFIX}hall_ticket"
+
+
+def test_ex_0009_creates_only_the_hall_ticket_table_and_downgrades_cleanly():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, HALL_TICKET)
+        assert {n for n, c in columns.items() if not c["nullable"]} == {
+            "id",
+            "created_at",
+            "exam_cycle_id",
+            "student_id",
+            "status",
+            "exam_paper_ids",
+        }
+        assert columns["document_id"]["nullable"] and columns["reason"]["nullable"] and columns["issued_at"]["nullable"]
+        inspector = inspect(conn)
+        foreign_keys = {
+            f["constrained_columns"][0]: f["referred_table"] for f in inspector.get_foreign_keys(HALL_TICKET)
+        }
+        assert foreign_keys == {"exam_cycle_id": f"{PREFIX}exam_cycle"}  # inside the module
+        indexes = {i["name"]: (i["column_names"], bool(i["unique"])) for i in inspector.get_indexes(HALL_TICKET)}
+        assert indexes["uq_examinations_hall_ticket_current"] == (
+            ["organisation_id", "exam_cycle_id", "student_id"],
+            True,
+        )
+        assert {
+            f"ix_{HALL_TICKET}_organisation_id",
+            f"ix_{HALL_TICKET}_exam_cycle_id",
+            f"ix_{HALL_TICKET}_student",
+        } <= set(indexes)
+    command.downgrade(cfg, "ex_0008")
+    with engine.connect() as conn:
+        names = set(inspect(conn).get_table_names())
+        assert (
+            HALL_TICKET not in names
+            and {t.name for t in TABLES} - {HALL_TICKET, f"{PREFIX}person_account", f"{PREFIX}person_status"} <= names
+        )  # only its own tables went
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert HALL_TICKET in inspect(conn).get_table_names()
+
+
+# ------------------------------------------------------------------------------------------ ex_0010: person account
+
+PERSON_ACCOUNT = f"{PREFIX}person_account"
+
+
+def test_ex_0010_creates_only_the_person_account_table_and_downgrades_cleanly():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, PERSON_ACCOUNT)
+        assert {n for n, c in columns.items() if not c["nullable"]} == {"id", "created_at", "person_id"}
+        assert columns["identity_user_id"]["nullable"] and columns["linked_as_of"]["nullable"]
+        inspector = inspect(conn)
+        assert not inspector.get_foreign_keys(PERSON_ACCOUNT)  # a read model of another module's rows
+        uniques = {u["name"]: u["column_names"] for u in inspector.get_unique_constraints(PERSON_ACCOUNT)}
+        assert uniques == {"uq_examinations_person_account": ["organisation_id", "person_id"]}
+        indexes = {i["name"]: i["column_names"] for i in inspector.get_indexes(PERSON_ACCOUNT)}
+        assert indexes["ix_examinations_person_account_user"] == ["organisation_id", "identity_user_id"]
+    command.downgrade(cfg, "ex_0009")
+    with engine.connect() as conn:
+        names = set(inspect(conn).get_table_names())
+        assert (
+            PERSON_ACCOUNT not in names
+            and {t.name for t in TABLES} - {PERSON_ACCOUNT, f"{PREFIX}person_status"} <= names
+        )
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert PERSON_ACCOUNT in inspect(conn).get_table_names()
+
+
+# ------------------------------------------------------------------------------------------ ex_0011: person status
+
+PERSON_STATUS = f"{PREFIX}person_status"
+
+
+def test_ex_0011_creates_only_the_person_status_table_and_downgrades_cleanly():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, PERSON_STATUS)
+        assert {n for n, c in columns.items() if not c["nullable"]} == {
+            "id",
+            "created_at",
+            "person_id",
+            "status",
+            "status_as_of",
+        }
+        inspector = inspect(conn)
+        assert not inspector.get_foreign_keys(PERSON_STATUS)  # a read model of another module's rows
+        uniques = {u["name"]: u["column_names"] for u in inspector.get_unique_constraints(PERSON_STATUS)}
+        assert uniques == {"uq_examinations_person_status": ["organisation_id", "person_id"]}
+    command.downgrade(cfg, "ex_0010")
+    with engine.connect() as conn:
+        names = set(inspect(conn).get_table_names())
+        assert PERSON_STATUS not in names and {t.name for t in TABLES} - {PERSON_STATUS} <= names
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert PERSON_STATUS in inspect(conn).get_table_names()
+
+
+# ------------------------------------------------------------------------------------------ ex_0012: result approval request
+
+
+def test_ex_0012_adds_only_two_nullable_columns_and_an_index_and_changes_no_row():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, RESULT)
+        assert columns["approval_set_id"]["nullable"] and columns["approval_request_id"]["nullable"]
+        assert f"ix_{RESULT}_approval_set_id" in {i["name"] for i in inspect(conn).get_indexes(RESULT)}
+    command.downgrade(cfg, "ex_0011")
+    with engine.connect() as conn:
+        columns = _columns(conn, RESULT)
+        assert "approval_set_id" not in columns and "approval_request_id" not in columns
+        assert "grade" in columns  # nothing else went
+        assert RESULT in inspect(conn).get_table_names()
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert "approval_set_id" in _columns(conn, RESULT)
+
+
+# ------------------------------------------------------------------------------------------ ex_0013: moderation completed
+
+PAPER = f"{PREFIX}exam_paper"
+
+
+def test_ex_0013_adds_only_two_nullable_columns_and_changes_no_row():
+    cfg, engine = _upgraded()
+    with engine.connect() as conn:
+        columns = _columns(conn, PAPER)
+        assert columns["moderation_completed_at"]["nullable"] and columns["moderation_completed_by"]["nullable"]
+    command.downgrade(cfg, "ex_0012")
+    with engine.connect() as conn:
+        columns = _columns(conn, PAPER)
+        assert "moderation_completed_at" not in columns and "moderation_completed_by" not in columns
+        assert "status" in columns and PAPER in inspect(conn).get_table_names()  # nothing else went
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert "moderation_completed_at" in _columns(conn, PAPER)

@@ -225,7 +225,11 @@ def create_person(db: Session, actor: Actor, data: dict[str, Any]) -> Person:
 
 def get_person(db: Session, actor: Actor, person_id: str) -> Person:
     """Retrieves a single person record by id within the caller's organisation."""
-    person = db.query(Person).filter(Person.id == person_id, Person.organisation_id == actor.organisation_id).first()
+    person = (
+        db.query(Person)
+        .filter(Person.id == person_id, Person.organisation_id == actor.organisation_id, Person.erased_at.is_(None))
+        .first()
+    )
     if not person:
         raise _not_found("Person not found in your organisation")
     return person
@@ -251,7 +255,7 @@ def list_people(
     guardian's consent is recorded (true) or not (false), so minor=true&guardian_consent=false lists the minors whose
     consent is missing.
     """
-    query = db.query(Person).filter(Person.organisation_id == actor.organisation_id)
+    query = db.query(Person).filter(Person.organisation_id == actor.organisation_id, Person.erased_at.is_(None))
 
     if identity_number:
         query = query.filter(Person.identity_number == identity_number)
@@ -727,3 +731,60 @@ def revoke_id_card(db: Session, actor: Actor, card_id: str, reason: str) -> Iden
 
     db.flush()
     return card
+
+
+# ---------------------------------------------------------------- Erasure (DPDP s.12(3), gap D9; ADR-0009)
+
+PERSON_ERASED = "student-information.person.erased"
+ERASED_FIRST_NAME, ERASED_LAST_NAME = "Erased", "person"
+ERASED_TEXT = "[erased]"
+
+
+def erase_person(db: Session, actor: Actor, person_id: str) -> Person | None:
+    """Erase a person (DPDP s.12(3)) by anonymising the row, not deleting it: other modules hold the person id and
+    the status history refers to it. Names become the tombstone "Erased person"; date of birth, gender, the identity
+    document number, contact, guardians, source, the account link and the guardian-consent note are removed. Documents
+    and ID cards, which exist only for the person, are deleted (a document's stored file is platform/documents'). The
+    status and guardian-consent history keep their dates and statuses with the free text blanked, so the record still
+    shows what happened and when. erased_at is set, and no route returns the person again (404).
+
+    Publishes student-information.person.erased with the person id and the account linked at erasure, so every module
+    erases what it holds for either id (ADR-0009). Erasing an erased person changes nothing and publishes nothing
+    (returns None); an unknown id, or another organisation's person, is a 404."""
+    person = db.query(Person).filter(Person.id == person_id, Person.organisation_id == actor.organisation_id).first()
+    if person is None:
+        raise _not_found("Person not found in your organisation")
+    if person.erased_at is not None:
+        return None
+    linked_user = person.identity_user_id
+    person.first_name, person.last_name = ERASED_FIRST_NAME, ERASED_LAST_NAME
+    person.preferred_name = None
+    person.date_of_birth = None
+    person.gender = None
+    person.identity_number = None
+    person.contact = None
+    person.guardians = []
+    person.source = None
+    person.identity_user_id = None
+    person.guardian_consent_note = None
+    person.erased_at = utcnow()
+    org_id = actor.organisation_id
+    for model in (PersonDocument, IdentityCard):
+        db.query(model).filter(model.organisation_id == org_id, model.person_id == person.id).delete(
+            synchronize_session=False
+        )
+    db.query(StatusHistoryEntry).filter(
+        StatusHistoryEntry.organisation_id == org_id, StatusHistoryEntry.person_id == person.id
+    ).update({StatusHistoryEntry.reason: ERASED_TEXT}, synchronize_session=False)
+    db.query(GuardianConsentEntry).filter(
+        GuardianConsentEntry.organisation_id == org_id, GuardianConsentEntry.person_id == person.id
+    ).update({GuardianConsentEntry.note: None}, synchronize_session=False)
+    _publish(
+        db,
+        actor,
+        PERSON_ERASED,
+        org_id,
+        {"person_id": person.id, "identity_user_id": linked_user, "erased_at": iso(person.erased_at)},
+    )
+    db.flush()
+    return person

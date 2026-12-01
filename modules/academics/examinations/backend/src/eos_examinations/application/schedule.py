@@ -10,7 +10,7 @@ names no event for them). A reschedule publishes only when the time or venue cha
 Known gaps, not worked around here (docs/reviewer-decisions.md section 11):
 - A session is not checked against the cycle's dates (FR-5): there is no source for the organisation's time zone, the
   domain's `ensure_within_cycle` needs one, and no decision exists. Guessing UTC would refuse valid local times.
-- A candidate clash (FR-5) needs candidates, which wait on the `student_id` mapping. `candidate_count` is 0.
+- A candidate clash (FR-5) needs candidates, which wait on the `student_id` mapping. `candidate_count` counts the session's candidates (not ineligible).
 - `course_code`, `course_title` and `department_id` of a paper come from the offering read model (`offering_ref`,
   filled by application/consumers.py). A paper is served with each of them only when the read model has a value: an
   offering with no row (one created before the consumers, or whose events were never delivered) or a row only a status
@@ -36,6 +36,7 @@ from ..domain.values import optional_text, require_id, require_instant, require_
 from ..infrastructure import repository as repo
 from ..infrastructure.models import (
     AssessmentComponentRow,
+    CandidateRow,
     ExamDutyRow,
     ExamPaperRow,
     ExamSessionPaperRow,
@@ -45,8 +46,8 @@ from ..infrastructure.models import (
     iso,
 )
 from . import service as base
-from .access import Actor
-from .errors import ExaminationsError, invalid, not_found
+from .access import PAPER_READ, Actor
+from .errors import ExaminationsError, forbidden, invalid, not_found
 
 # ---------------------------------------------------------------- parsing
 
@@ -131,6 +132,8 @@ def _paper_bodies(db: Session, rows: list[ExamPaperRow]) -> list[dict]:
             "duration_minutes": r.duration_minutes,
             "exam_session_id": links.get(r.id),
             "status": r.status,
+            "moderation_completed_at": iso(r.moderation_completed_at),
+            "moderation_completed_by": r.moderation_completed_by,
             # the contract types `title` as a string (not nullable), so an untitled paper omits it
             **({"title": r.title} if r.title is not None else {}),
             **_offering_fields(offerings.get(r.course_offering_id)),
@@ -158,8 +161,32 @@ def _paper_domain(row: ExamPaperRow) -> pap.Paper:
     )
 
 
+def _assigned_paper_ids(db: Session, actor: Actor) -> set[str]:
+    """Decision D6: the papers the caller holds a live duty for. An evaluation or moderation duty names its paper; an
+    invigilation duty names a session, and the papers written in it are the caller's."""
+    duties = list(
+        db.scalars(
+            repo.q(db, ExamDutyRow).where(
+                ExamDutyRow.staff_id == actor.user_id, ExamDutyRow.status.in_(repo.LIVE_DUTY_STATUSES)
+            )
+        )
+    )
+    papers = {d.exam_paper_id for d in duties if d.exam_paper_id}
+    sessions = {d.exam_session_id for d in duties if d.exam_session_id}
+    if sessions:
+        papers |= set(
+            db.scalars(
+                repo.q(db, ExamSessionPaperRow)
+                .where(ExamSessionPaperRow.exam_session_id.in_(sessions))
+                .with_only_columns(ExamSessionPaperRow.exam_paper_id)
+            )
+        )
+    return papers
+
+
 def list_exam_papers(
     db: Session,
+    actor: Actor,
     exam_cycle_id: str | None,
     course_offering_id: str | None,
     department_id: str | None,
@@ -168,6 +195,10 @@ def list_exam_papers(
     offset: int,
 ) -> dict:
     query = repo.q(db, ExamPaperRow)
+    if not actor.can(
+        PAPER_READ
+    ):  # the organisation-wide key lists every paper; the assigned-only key, the caller's own
+        query = query.where(ExamPaperRow.id.in_(_assigned_paper_ids(db, actor) or {""}))
     if (cycle := base._optional_id(exam_cycle_id, "exam_cycle_id")) is not None:
         query = query.where(ExamPaperRow.exam_cycle_id == cycle)
     if (offering := base._optional_id(course_offering_id, "course_offering_id")) is not None:
@@ -185,8 +216,11 @@ def list_exam_papers(
     return {"items": _paper_bodies(db, rows), "total": total}
 
 
-def get_exam_paper(db: Session, exam_paper_id: str) -> dict:
-    return _paper_bodies(db, [_paper_or_404(db, exam_paper_id)])[0]
+def get_exam_paper(db: Session, actor: Actor, exam_paper_id: str) -> dict:
+    row = _paper_or_404(db, exam_paper_id)
+    if not actor.can(PAPER_READ) and row.id not in _assigned_paper_ids(db, actor):
+        raise forbidden("examinations:paper:read-assigned covers only the papers you hold an exam duty for")
+    return _paper_bodies(db, [row])[0]
 
 
 @base.transactional
@@ -311,11 +345,32 @@ def _session_papers(db: Session, session_id: str) -> list[ExamPaperRow]:
 
 
 def _session_bodies(db: Session, rows: list[ExamSessionRow]) -> list[dict]:
-    """components.schemas.ExamSession. `candidate_count` is 0 until candidates exist; `invigilators_assigned` counts the
-    session's assigned invigilation duties."""
+    """components.schemas.ExamSession. Each paper carries the offering facts the read model has (`course_code`, `course_title`,
+    as `getExamPaper` does); `candidate_count` is the number of distinct students who are candidates of the session's papers and
+    not ineligible (pending ones may still sit); `invigilators_assigned` counts the session's assigned invigilation duties."""
     out = []
     for r in rows:
         papers = _session_papers(db, r.id)
+        refs = {
+            ref.course_offering_id: ref
+            for ref in db.scalars(
+                repo.q(db, OfferingRef).where(
+                    OfferingRef.course_offering_id.in_({p.course_offering_id for p in papers})
+                )
+            )
+        }
+        candidate_count = len(
+            set(
+                db.scalars(
+                    repo.q(db, CandidateRow)
+                    .with_only_columns(CandidateRow.student_id)
+                    .where(
+                        CandidateRow.exam_paper_id.in_([p.id for p in papers]),
+                        CandidateRow.eligibility_status != "ineligible",
+                    )
+                )
+            )
+        )
         codes = {
             c.id: c.code
             for c in db.scalars(
@@ -343,12 +398,17 @@ def _session_bodies(db: Session, rows: list[ExamSessionRow]) -> list[dict]:
                 "cancel_reason": r.cancel_reason,
                 "invigilators_required": r.invigilators_required,
                 "invigilators_assigned": len(list(assigned)),
-                "candidate_count": 0,
+                "candidate_count": candidate_count,
                 "papers": [
                     {
                         "exam_paper_id": p.id,
                         "course_offering_id": p.course_offering_id,
                         "component_code": codes[p.assessment_component_id],
+                        **{
+                            k: v
+                            for k, v in _offering_fields(refs.get(p.course_offering_id)).items()
+                            if k != "department_id"
+                        },
                     }
                     for p in papers
                 ],

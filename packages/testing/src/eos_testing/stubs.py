@@ -101,16 +101,13 @@ class FakeAudit:
 
 
 class FakeNotification:
-    """platform/notification sendMessage, plus the eos_core.notify email stub the platform uses today.
+    """In-memory stand-in for platform/notification sendMessage.
 
-    `messages` holds sendMessage calls; `emails` reads eos_core.notify.sent, where tenancy still sends its approval,
-    rejection and status mails. The registration verification mail is not there: since #361 it goes through
-    platform/notification itself.
+    `messages` holds sendMessage calls so modules can assert notification behaviour with only `packages/` installed.
     """
 
     def __init__(self) -> None:
         self.messages: list[dict] = []
-        self._emails_before = 0
 
     def send(
         self,
@@ -142,12 +139,6 @@ class FakeNotification:
         self.messages.append(msg)
         return msg
 
-    @property
-    def emails(self) -> list[dict]:
-        from eos_core import notify
-
-        return notify.sent[self._emails_before :]
-
     def find(self, **criteria: Any) -> list[dict]:
         recipient = criteria.pop("to", None)
         found = [m for m in self.messages if _matches(m, criteria)]
@@ -164,21 +155,8 @@ class FakeNotification:
         found = self.find(**dict(criteria))
         assert not found, f"unexpected message matching {criteria}: {_describe(found, ('template',))}"
 
-    def assert_emailed(self, to: str, subject_contains: str | None = None) -> dict:
-        found = [e for e in self.emails if e.get("to") == to]
-        if subject_contains is not None:
-            found = [e for e in found if subject_contains in e.get("subject", "")]
-        assert found, f"no email to {to!r}" + (f" with {subject_contains!r} in the subject" if subject_contains else "")
-        return found[-1]
-
-    def start(self) -> None:
-        from eos_core import notify
-
-        self._emails_before = len(notify.sent)
-
     def clear(self) -> None:
         self.messages.clear()
-        self.start()
 
 
 class FakeEvents:

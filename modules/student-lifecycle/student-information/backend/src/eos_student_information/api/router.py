@@ -19,6 +19,7 @@ from . import schemas as s
 from .deps import (
     PERM_DOCUMENT_MANAGE,
     PERM_ID_CARD_MANAGE,
+    PERM_PERSON_ERASE,
     PERM_PERSON_READ,
     PERM_PERSON_WRITE,
     PERM_STATUS_MANAGE,
@@ -128,6 +129,18 @@ def update_person(
 ) -> dict[str, Any]:
     """Updates profile fields (does not change status)."""
     return _run(svc.update_person, db, actor, id, s.dump(body)).to_dict()
+
+
+@router.delete("/people/{id}", status_code=204)
+def erase_person(
+    id: str,
+    actor: Actor = Depends(require(PERM_PERSON_ERASE)),
+    db: Session = Depends(get_db),
+) -> Response:
+    """DPDP s.12(3) erasure: the row becomes a tombstone (other modules hold the id) and
+    student-information.person.erased asks every module to erase what it holds (ADR-0009). Again: 204, nothing new."""
+    _run(svc.erase_person, db, actor, id)
+    return Response(status_code=204)
 
 
 @router.post("/account-links/republish", status_code=200)

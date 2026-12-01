@@ -3,6 +3,19 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Records identity's privacy events: `identity.notice.acknowledged`, `identity.data_request.submitted` and
+  `identity.data_request.closed` (DPDP gap D16, #148). Ids, the notice version and the request type only.
+- One erased person's trail is redacted (DPDP gaps D9 and D19, #148; ADR-0009). Migration `audit_0003` adds
+  `audit_redact_person(org, person)`, SECURITY DEFINER and executable by `eos_app`, with the trigger and tombstone of
+  the organisation purge unchanged; it refuses unless the person is an erased identity user or an erased
+  student-information person of that organisation. audit consumes `identity.user.erased` and the new
+  `student-information.person.erased`: it redacts the records whose entity or payload names the id, records the event,
+  and appends `audit` / `person.redacted` with the count (no id in its payload). Also records `tenancy.person.exported`
+  (the per-person export, ids and counts).
+- Records three student-information events: `person.status-changed`, `person.account-linked` and
+  `person.guardian-consent-changed` (DPDP gap D7, #690). Not `person.created` or `person.updated`, which carry names that
+  an append-only record could never erase, and not the id-card events, which carry the card number.
+- Records `workflow.step.overdue` in `AUDITED` (declared in `contracts/events.yaml` and `module.yaml`), matching `platform/workflow`'s expectation that SLA escalations are recorded in the audit trail.
 - Impersonated actions name the super admin (security review N3, #672). The consumer records the envelope's
   `impersonated_by` as `context.impersonated_by`, as `POST /records` already did from the token: until now a record
   written from an event under impersonation named only the impersonated user.

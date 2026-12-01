@@ -41,6 +41,22 @@ and `curl -s https://educationos.futureacad.ae/api/v1/health`. Rollback: revert 
 the next check deploys it. A failed migration is logged (`migrations failed at <sha>; API not restarted,
 staying on <sha>`): the API stays on the previous version and the next check tries again, so fix forward or revert.
 
+After the restart the script waits up to two minutes (`EOS_AUTODEPLOY_HEALTH_SECONDS` in
+`/etc/eos/api-autodeploy.env`, default 120) for `/api/v1/health` inside the new API container. If it never answers
+(the API refuses a setting at start-up, an import fails), the script puts the previous image and checkout back,
+restarts `api`, `relay` and `scheduler` on them (not `migrate`: migrations are forward-only and stay applied), and
+logs `API not healthy within 120s at <sha>; rolled back to <sha>`. That commit is then skipped, so the API is not
+restarted onto it every two minutes: the next commit on what the host follows deploys normally, and
+`FORCE=1 eos-api-autodeploy` tries the same one again after fixing the host (for example its `.env.api`). The
+failed commit is in `/var/lib/eos/api-autodeploy.failed`. Changing this script needs `install-api.sh` again on
+each API host: the installed copy is not auto-updated.
+
+The restart is `up -d --no-deps` on every service except `migrate`, which already ran: a plain `up -d` ran it a
+second time while `api`, `relay` and `scheduler` waited for it, stopped, for 1.5 to 3.5 minutes on every merge
+(25 Nov). The API is now down only while it restarts, about a minute. For the whole deploy, build included, the
+script keeps `/run/eos/api-deploying`, so `eos-monitor` (`../monitoring`) does not alert on that minute; a rolled-back
+or failed deploy does alert there (the `deploy` check).
+
 ## Environments
 
 | | Staging | Production |

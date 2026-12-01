@@ -22,6 +22,8 @@ def build_ticker(config: SchedulerConfig | None = None) -> Ticker:
     ticker = Ticker(discover(), config or SchedulerConfig.from_env())
     seeded = ticker.seed_platform_defaults()
     log.info("scheduler: %s job(s) declared, %s default schedule(s) created", len(ticker.jobs), seeded)
+    per_organisation = ticker.seed_organisation_defaults()
+    log.info("scheduler: %s organisation default schedule(s) created", per_organisation)
     return ticker
 
 

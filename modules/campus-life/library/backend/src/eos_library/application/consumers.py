@@ -8,12 +8,17 @@ nothing and answers why. Each runs in the event's organisation scope and commits
 
 from __future__ import annotations
 
+import logging
+
 from eos_core.tenant import is_bypass, organisation_scope
 from sqlalchemy.orm import Session
 
+from .. import personal_data
 from . import service
 
 INVOICE_PAID = "fees-accounts.invoice.paid"
+IDENTITY_USER_ERASED = personal_data.IDENTITY_USER_ERASED
+PERSON_ERASED = personal_data.PERSON_ERASED
 
 
 def _ignored(reason: str) -> dict:
@@ -61,4 +66,38 @@ def _relay(db: Session, event) -> None:
     handle(db, event.name, dict(event.payload or {}), getattr(event, "organisation_id", None))
 
 
-CONSUMERS = {INVOICE_PAID: _relay}
+log = logging.getLogger(__name__)
+
+
+def _uuid_list(*values) -> list[str]:
+    from uuid import UUID
+
+    out = []
+    for v in values:
+        if v is None:
+            continue
+        if not isinstance(v, str):
+            raise ValueError(f"not an id: {v!r}")
+        out.append(str(UUID(v)))
+    return out
+
+
+def _erase(db: Session, event, ids: list[str]) -> None:
+    if not event.organisation_id:
+        log.warning("%s %s carries no organisation_id; ignored", event.name, event.id)
+        return
+    personal_data.erase(db, event.organisation_id, ids)  # the relay commits; the replay of an event changes nothing
+
+
+def on_user_erased(db: Session, event) -> None:
+    """identity.user.erased {user_id, erased_at}: erase what the account's person is about here (DPDP, ADR-0009)."""
+    _erase(db, event, _uuid_list((event.payload or {}).get("user_id")))
+
+
+def on_person_erased(db: Session, event) -> None:
+    """student-information.person.erased {organisation_id, person_id, identity_user_id, erased_at}."""
+    p = event.payload or {}
+    _erase(db, event, _uuid_list(p.get("person_id"), p.get("identity_user_id")))
+
+
+CONSUMERS = {INVOICE_PAID: _relay, IDENTITY_USER_ERASED: on_user_erased, PERSON_ERASED: on_person_erased}

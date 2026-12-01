@@ -82,7 +82,11 @@ def json_safe(value: Any) -> Any:
 def export_rows(db: Session, table: Table, organisation_id: str) -> list[dict]:
     """Every row of `table` belonging to the organisation, column name -> JSON-safe value, secrets redacted."""
     column = table.c.id if table.name == ORGANISATION_TABLE else table.c.organisation_id
-    rows = db.execute(select(table).where(column == organisation_id)).mappings()
+    return redacted_rows(db.execute(select(table).where(column == organisation_id)).mappings())
+
+
+def redacted_rows(rows) -> list[dict]:
+    """Rows as column name -> JSON-safe value, secrets redacted (the organisation and the per-person export)."""
     return [{k: (REDACTED if is_redacted(k) and v is not None else json_safe(v)) for k, v in r.items()} for r in rows]
 
 

@@ -85,10 +85,14 @@ def test_the_consumers_are_exactly_the_events_of_the_manifest_and_the_entry_poin
         "academic-management.offering.status-changed",
         "academic-management.section.created",
         "academic-management.section.updated",
+        "academic-management.faculty-assignment.created",
+        "academic-management.faculty-assignment.ended",
         "enrolment-registration.course-registration.confirmed",
         "enrolment-registration.course-registration.withdrawn",
         "enrolment-registration.section-allocation.changed",
         "student-information.person.account-linked",
+        "student-information.person.erased",  # DPDP erasure (ADR-0009)
+        "identity.user.erased",
         "scheduler.job.due",  # FR-11: its own timetable-attendance.close-expired-sessions job (tests/test_auto_close.py)
     }
     project = tomllib.loads((MODULE / "backend" / "pyproject.toml").read_text(encoding="utf-8"))
@@ -97,11 +101,9 @@ def test_the_consumers_are_exactly_the_events_of_the_manifest_and_the_entry_poin
     assert all(callable(handler) for handler in CONSUMERS.values())
 
 
-def test_nothing_is_consumed_whose_mapping_is_unconfirmed():
-    """faculty-assignment.* needs Faizan's identity mapping, and offering.updated / course.* carry no new values; none
-    has a handler."""
+def test_nothing_is_consumed_whose_payload_carries_no_new_values():
+    """offering.updated and course.* carry only `changed_fields`, so none has a handler."""
     for name in CONSUMERS:
-        assert ".faculty-assignment." not in name
         assert not name.endswith((".offering.updated", ".course.created", ".course.updated", ".course.archived"))
 
 
@@ -122,6 +124,14 @@ def test_the_published_payloads_carry_the_fields_the_handlers_read():
         consumers.OFFERING_STATUS_CHANGED: {"course_offering_id", "to_status"},
         consumers.SECTION_CREATED: {"section_id", "course_offering_id", "code"},
         consumers.SECTION_UPDATED: {"section_id", "course_offering_id", "status"},
+        consumers.ASSIGNMENT_CREATED: {"instructor_assignment_id", "course_offering_id", "section_id", "faculty_id"},
+        consumers.ASSIGNMENT_ENDED: {
+            "instructor_assignment_id",
+            "course_offering_id",
+            "section_id",
+            "faculty_id",
+            "ended_at",
+        },
     }
     for name, fields in read.items():
         assert "timetable-attendance" in events[name]["consumers"], name

@@ -35,6 +35,17 @@ Immutable, append-only audit log for every state-changing action.
 - `audit_redact(record_id)`: a single legal erasure, SECURITY DEFINER, owner only (database maintenance).
 - `audit_redact_organisation(org)`: after a purge, tombstones that organisation's records (executable by
   `eos_app`, refused while the organisation exists); run on `tenancy.organisation.purged`.
+- `audit_redact_person(org, person)` (migration `audit_0003`; DPDP gaps D9 and D19, [ADR-0009](../../docs/architecture/adr/0009-per-person-export-and-erasure.md)):
+  tombstones every record of the organisation, and every platform-level copy about it, whose `entity_id` is the
+  person's id or whose `before`/`after` holds the id as a value at any depth. Same tombstone as the purge (payloads
+  removed; actor, action, entity, summary, context and time kept). Executable by `eos_app`; refused unless the id is an
+  erased `identity_user` (status `erased`) or an erased `student_information_person` (`erased_at` set) of that
+  organisation. Run on `identity.user.erased` and `student-information.person.erased` (for the person id, and for the
+  linked account only if that account is erased too); audit then appends one `audit` / `person.redacted` record with
+  the count. The records of the erasure itself (`identity` `user.erased`, `student-information` `person.erased`,
+  `audit` `person.redacted`) hold ids only and are kept, so the trail shows that the erasure happened. Not redacted:
+  `summary` and `context`, which the trigger keeps (a module writing through `POST /records` keeps names out of
+  both), and records where the person was only the actor.
 - Deployment requirements: migrations run as the owner (`infra/docker/migrate.sh` does), and `db-roles.py`'s
   `APPEND_ONLY` must keep listing `audit_record`.
 

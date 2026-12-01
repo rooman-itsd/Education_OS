@@ -44,6 +44,7 @@ JOBS = {
     JOB_KEY: {
         "scope": "organisation",
         "idempotent": True,
+        "default_cron": "*/5 * * * *",
         "description": "Attendance sessions still open after their marking deadline are closed by the system: "
         "unmarked students become absent and attendance-session.closed is published, once per session.",
     },

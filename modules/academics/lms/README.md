@@ -60,6 +60,15 @@ the caller's scope, 404 for what does not exist in the caller's organisation (or
 current state (an archived space, a closed assignment, no attempts left), 422 for a domain rule (unknown offering,
 unit or student; points above the maximum; a missing reason).
 
+- **Erasure and export (DPDP, ADR-0009).** `eos_lms.personal_data` erases on `identity.user.erased` and
+  `student-information.person.erased`; a learner's rows keyed by person id or identity user id are both reached through
+  `person_account`. Anonymised: submission text and file references (the submission row stays: attempts are counted and
+  never deleted, FR-20), quiz attempt answers, grade feedback and change reason, the body of discussion posts and
+  threads the person wrote ("[erased]", so threads stay readable), `member_ref.student_name`. Deleted: the person's
+  `person_account` rows. Kept: grade points, quiz scores and attempts, registrations (academic record), and
+  `audit_entry` (ids, action and time only, no content). Replaying an event changes nothing. The `eos.person_data`
+  entry point exports the person's rows of every lms table.
+
 ```
 pip install -e modules/academics/lms/backend[test]                # into the repo .venv
 cd modules/academics/lms/backend && python -m pytest -q            # throwaway SQLite, never a real database
