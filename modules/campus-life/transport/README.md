@@ -24,6 +24,17 @@ integration).
 - Permissions: [contracts/permissions.yaml](contracts/permissions.yaml)
 - Dashboard widget: `transport.notices` (Student dashboard), exported from `frontend/src/widgets/index.ts`
 
+- Erasure and export (DPDP, ADR-0009): `identity.user.erased` and `student-information.person.erased` anonymise the
+  person's rows (`backend/src/eos_transport/personal_data.py`, consumers in `application/consumers.py`).
+  Anonymised: passes lose the rider's name and the free text (decision reason, capacity-override reason) but keep
+  route, stop, dates, status and decision, because the transport fee invoice and the audit trail depend on them;
+  the driver record keeps its row (routes and trips reference it) with the name "Erased person", licence number
+  "[erased]", no phone, and inactive. Deleted: nothing. Kept: vehicles, routes, stops, trips (delay notes describe the
+  trip, not a person), notices, document flags (ids and dates only), and the audit entries (ids and actions only, no
+  personal details); positions are about vehicles, not riders, and are purged after 30 days anyway. The export
+  contribution (`eos.person_data`) returns the person's passes and driver record, the driver's document flags and the
+  audit entries about them.
+
 ## Dependencies
 See `module.yaml`. This module must not import code from any other module under `modules/`.
 
