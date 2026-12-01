@@ -3,6 +3,9 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Frontend tests for the states of all five dashboard widgets (issues #326, #327): loading, data, refusal (403: the no-access card, no retry, none of the data), expired session (401),
+  server error with a working retry, and network failure. No widget code changed; the dashboard shell still shows a widget whose API refuses the viewer and the API enforces access.
+  Tests: `frontend/tests/widget-states.test.tsx`.
 - The `timetable-attendance-admin` description (and the PRD's role table) said the role is a default of `org-admin`. It is not: a profile role holds a module role only through
   `module_roles` of its dashboard layout, and no layout lists this one, so it is assigned to a user directly. The wording now says so (decision of 1 Dec 2026: no permission added,
   `org-admin.yaml` untouched, authorisation unchanged). Tests: `test_role_assignment.py`.
