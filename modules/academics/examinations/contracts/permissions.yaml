@@ -28,7 +28,9 @@ permissions:
   - key: examinations:grading-scheme:manage
     description: Define grading schemes and set the organisation default
   - key: examinations:paper:read
-    description: View exam papers
+    description: View every exam paper of the organisation
+  - key: examinations:paper:read-assigned
+    description: View the exam papers the caller holds an exam duty for
   - key: examinations:paper:manage
     description: Create and edit exam papers
   - key: examinations:session:read
@@ -87,10 +89,8 @@ permissions:
     description: View any result
   - key: examinations:result:compute
     description: Compute results from locked marks
-  - key: examinations:result:approve-department
-    description: Approve computed results for course offerings of the caller's department
-  - key: examinations:result:approve-all
-    description: Approve computed results for any course offering
+  - key: examinations:result:submit
+    description: Submit computed results to the organisation's approval chain in platform/workflow (the approvers are the chain's, not a permission of this module)
   - key: examinations:result:publish
     description: Publish approved results
   - key: examinations:result:revise
@@ -111,6 +111,7 @@ roles:
       - examinations:grading-scheme:read
       - examinations:grading-scheme:manage
       - examinations:paper:read
+      - examinations:paper:read-assigned
       - examinations:paper:manage
       - examinations:session:read
       - examinations:session:manage
@@ -133,20 +134,20 @@ roles:
       - examinations:result:read-all
       - examinations:result:read-department
       - examinations:result:compute
-      - examinations:result:approve-all
-      - examinations:result:approve-department
+      - examinations:result:submit
       - examinations:result:publish
       - examinations:result:revise
       - examinations:report:read-all
       - examinations:report:read-department
   - name: examinations-department-head
-    description: Sets assessment schemes, moderates and approves results for a department. Default for department-admin.
+    description: Sets assessment schemes and moderates for a department (approves results as a step of the workflow chain, not through this module). Default for department-admin.
     grants:
       - examinations:exam-cycle:read
       - examinations:assessment-scheme:read
       - examinations:assessment-scheme:write-department
       - examinations:grading-scheme:read
       - examinations:paper:read
+      - examinations:paper:read-assigned
       - examinations:session:read
       - examinations:candidate:read-department
       - examinations:duty:read-department
@@ -155,14 +156,13 @@ roles:
       - examinations:marks:moderate-department
       - examinations:marks:moderate-assigned
       - examinations:result:read-department
-      - examinations:result:approve-department
       - examinations:report:read-department
   - name: examinations-faculty
     description: Invigilates, evaluates and moderates as assigned. Default for faculty.
     grants:
       - examinations:exam-cycle:read
       - examinations:assessment-scheme:read
-      - examinations:paper:read
+      - examinations:paper:read-assigned
       - examinations:session:read
       - examinations:duty:read-own
       - examinations:marks:read-assigned
@@ -181,6 +181,7 @@ roles:
       - examinations:assessment-scheme:read
       - examinations:grading-scheme:read
       - examinations:paper:read
+      - examinations:paper:read-assigned
       - examinations:session:read
       - examinations:report:read-department
       - examinations:report:read-all

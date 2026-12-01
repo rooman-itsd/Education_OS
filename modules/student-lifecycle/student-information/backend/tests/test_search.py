@@ -42,9 +42,11 @@ def test_the_declared_triggers_exist_with_the_id_field_in_their_payload():
         "student-information.person.created",
         "student-information.person.updated",
         "student-information.person.status-changed",
+        "student-information.person.erased",
     ]
     for trigger in TYPE["triggers"]:
-        assert trigger["action"] == "upsert" and trigger["id_field"] == "person_id"
+        expected = "delete" if trigger["event"].endswith(".erased") else "upsert"
+        assert trigger["action"] == expected and trigger["id_field"] == "person_id"
         assert trigger["event"] in EVENTS
         assert trigger["id_field"] in EVENTS[trigger["event"]]["payload"]
     assert TYPE["read_permissions"]["any_of"] == ["student-information:person:read"]

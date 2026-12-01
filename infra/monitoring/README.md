@@ -11,8 +11,9 @@ alerts when something breaks and when it recovers. The API's own logs and Sentry
 | Check | Fails when (defaults; all in `/etc/eos/monitor.env`) |
 |---|---|
 | `config` | `EOS_MONITOR_WEBHOOK_URL` is in the settings file but did not load (an unquoted URL with `&`) |
+| `deploy` | the API auto-deploy rolled back (`/var/lib/eos/api-autodeploy.failed`), its last run failed (a migration), or a deploy has run for 30 minutes |
 | `health` | `http://127.0.0.1:8000/api/v1/health` does not answer `ok` within 5 s, twice 10 s apart |
-| `containers` | one of the compose services `db api relay scheduler` is not running, or Docker does not answer in 20 s |
+| `containers` | one of the compose services `db api relay scheduler` is not running (asked twice, 10 s apart), or Docker does not answer in 20 s |
 | `backup` | `/var/backups/eos/last-success` (written by `eos-db-backup` on success) is missing or 26 h old |
 | `errors` | more than 5 API answers with status 5xx in the last 5 minutes, or the API's logs cannot be read |
 | `slow` | more than 10 API requests slower than 2000 ms in the last 5 minutes |
@@ -20,6 +21,14 @@ alerts when something breaks and when it recovers. The API's own logs and Sentry
 
 `errors` and `slow` count the API's JSON `request` lines (`EOS_LOG_FORMAT=json`, the default; #379); before
 those are deployed, or with the console format, they always pass.
+
+**During an auto-deploy** (`/run/eos/api-deploying` exists, written by `../autodeploy/eos-api-autodeploy.sh` for
+the whole deploy, build included), `health`, `containers`, `errors` and `slow` are logged as `failing <check>
+during the deploy`, not alerted: the API restarts for about a minute, and Docker answers slowly while the image
+builds. `config`, `deploy`, `backup` and `disk` alert as always. After 30 minutes (`EOS_MONITOR_DEPLOY_MAX_MIN`)
+nothing is held any more and `deploy` fails. Before 25 Nov every merge sent four alerts per host (FAILING and
+RECOVERED, `health` and `containers`); a single `not running: db` on staging, with `db` up since October, came
+from one incomplete answer of a busy Docker daemon, which is why `containers` asks twice.
 
 **What it cannot see.** `/api/v1/health` is static: it answers `ok` while the API process runs, without asking
 the database (the `containers` and `errors` checks cover that). And this runs **on** the API host, so when the
@@ -51,12 +60,70 @@ bash infra/monitoring/install.sh
 ```
 
 Re-run `install.sh` after `eos-monitor.sh` changes (the copy in `/usr/local/bin` is not auto-updated); the
-settings in `/etc/eos/monitor.env` are kept. To set the webhook or a label:
+settings in `/etc/eos/monitor.env` are kept. Automated container deployments (`tools/scripts/deploy-api-lxc.sh`)
+install and enable `eos-monitor.timer` automatically in step 5c.
+
+To set the webhook or a label:
 
 ```
 nano /etc/eos/monitor.env          # EOS_MONITOR_WEBHOOK_URL="...", EOS_MONITOR_LABEL=staging
 systemctl start eos-monitor.service; journalctl -t eos-monitor -n 20 --no-pager
 ```
+
+## Configuring Telegram alerts
+
+The on-call group receives alerts through a Telegram bot (Bot API `sendMessage`). The token and the chat id are
+secrets: they live in the password manager and in `/etc/eos/monitor.env` (mode 600), never in git or chat.
+
+1. **Create the bot:** in Telegram, message `@BotFather`, send `/newbot`, name it (e.g. `EOS Alerts`) and keep
+   the token it returns.
+2. **Create the group:** a group (e.g. `EOS On-call`) with the on-call people, and add the bot. A group needs no
+   admin rights for the bot to post; a channel does.
+3. **Find the chat id:** in the group send `/start@<bot username>` (with privacy mode on, the default, a bot does
+   not see ordinary messages), then open `https://api.telegram.org/bot<token>/getUpdates` and read
+   `"chat":{"id":-100…}`, minus sign included.
+4. **Configure `/etc/eos/monitor.env`**, keeping the double quotes, and label the host it runs on (`staging` on
+   the staging container, `production` only on the production one):
+   ```bash
+   EOS_MONITOR_WEBHOOK_URL="https://api.telegram.org/bot<token>/sendMessage?chat_id=<chat_id>"
+   EOS_MONITOR_LABEL=staging
+   ```
+5. **Test it:** a message must reach the group (`200`), then the monitor must run without a `config` problem:
+   ```bash
+   ( . /etc/eos/monitor.env; curl -s -o /dev/null -w "%{http_code}\n" -H 'Content-Type: application/json' \
+     -d '{"text":"EOS: alert test"}' "$EOS_MONITOR_WEBHOOK_URL" )
+   systemctl start eos-monitor.service; journalctl -t eos-monitor -n 20 --no-pager
+   ```
+
+## Sentry error tracking
+
+`eos-monitor` watches the host; the API's unhandled errors go to Sentry (backend only in v1.0, sentry.io free
+plan), started by `init_sentry` in `apps/backend/src/eos_backend/observability.py` when a DSN is set.
+
+In `/opt/education-os/infra/docker/.env.api` (the DSN is a secret: password manager and this file only), with the
+environment naming the host (`staging` on the staging container, `production` only on the production one; unset
+means `staging`):
+
+```bash
+EOS_SENTRY_DSN=https://<public-key>@o<org-id>.ingest.sentry.io/<project-id>
+EOS_ENVIRONMENT=staging
+```
+
+Then, from `/opt/education-os`, restart the API and send a test event; it must appear under Issues in the Sentry
+project, tagged with that environment:
+
+```bash
+C="docker compose -f infra/docker/docker-compose.api.yml --env-file infra/docker/.env.api"
+$C up -d api relay scheduler
+$C exec -T api python -c "from eos_backend.observability import init_sentry; import sentry_sdk
+print('sentry on:', init_sentry()); sentry_sdk.capture_message('EOS: Sentry test'); sentry_sdk.flush(10)"
+```
+
+Nothing personal is sent (DPDP): no request body, cookies, query string, local variables or user, and of the
+headers only user agent, content type, content length and accept; email addresses in messages and breadcrumbs become `[email]`. Each event is
+tagged with `request_id` and `organisation_id`, so `$C logs api | grep <request_id>` finds its log lines.
+
+What to do when an alert or a Sentry issue arrives is in [the on-call runbook](../runbooks/on-call.md).
 
 ## Day to day
 

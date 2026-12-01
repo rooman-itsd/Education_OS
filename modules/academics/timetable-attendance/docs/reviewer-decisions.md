@@ -30,7 +30,7 @@ where he approved the PR and asked for these to be recorded. "Contract change" m
 
 | Open point | Owner | Effect on the code |
 |---|---|---|
-| Whether `faculty_id` (the person on `academic-management.faculty-assignment.*`) may be stored as the instructor (`instructor_id`). The rename is proposed in academic-management's PR #168; no record of Faizan's confirmation was found in the sources inspected | Faizan | **The `faculty-assignment.created` and `.ended` consumers are not implemented**, so `assignment_ref` is never filled by an event and a slot cannot name an instructor assignment outside tests |
+| Whether `faculty_id` (the person on `academic-management.faculty-assignment.*`) may be stored as the instructor (`instructor_id`). The rename is proposed in academic-management's PR #168; no record of Faizan's confirmation was found in the sources inspected | Faizan | **Built on that assumption** (decision D15 is still open): the `faculty-assignment.created` and `.ended` consumers store `faculty_id` as `instructor_id` (academic-management's PRD says the faculty member is the identity user id, and lms stores it the same way). The mapping is one line (`_assignment_row` in `application/consumers.py`); if Faizan says otherwise, that line and the rows already written change |
 | Whether `student_id` is the `person_id` carried by the enrolment events (Praveen proposed it and asked for Faizan's confirmation under Q3) | Faizan | **Built on that assumption** at the lead's request (section E). enrolment-registration's `docs/integration-points.md` records `person_id` (the student-information Person id, agreed on issue #100) as the answer to Q3. `/me` now maps the caller's identity user id to their person id through `person_account`, filled from student-information's `person.account-linked`, and falls back to the user id while no link is known |
 | How `offering.updated` and `course.*` are applied: they carry only `changed_fields`, not the new values | Shivani, with Faizan | Not consumed. A change to an offering's course code or title after creation is not reflected |
 | How a department is known (Q9) | Faizan | See A |
@@ -249,3 +249,25 @@ tested field for field against a manual close's. If `close_session` changes, cha
 | Open point | Owner | Effect |
 |---|---|---|
 | How often, and for which organisations, the job is scheduled | Faizan (platform/scheduler operators), with Shivani | Until a schedule exists per organisation, sessions are closed only by hand |
+
+## E. Open question found while testing the faculty journey against the real stack
+
+| Point | Observed | Owner |
+|---|---|---|
+| Overlapping ad-hoc classes | `POST /scheduled-classes` accepts a second class for the same instructor, section and time (201), although the contract declares a 409 on that operation. The PRD checks conflicts between timetable slots only (FR-4). No rule was added: whether an ad-hoc class that overlaps another of the same instructor or section is refused is a business rule | Shivani (PRD), with Faizan |
+| Who creates classes in the dashboards | No dashboard layout lists `timetable-attendance-admin` in `module_roles`, so the default `org-admin` role cannot create a class (403); the journey seeds a user with the `timetable-attendance-admin` role instead | Faizan (layouts are platform/identity) |
+
+## 12. Class generation, the time zone and clashes (issues #325 and #326; approved directions G, H and I, 30 Nov 2026)
+
+Supersedes the "not built" parts of section 10.
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Time zone | The organisation's IANA zone (decision D1) is stored by tenancy (`PATCH /organisation`) and read through `eos_core.organisation` (entry point `eos.organisation_timezone`). **There is no default**: an organisation with none gets 409 `organisation_timezone_not_set` and no class, never a guessed hour. Instants stay UTC; a slot's wall-clock time is read in the zone. A time that does not exist on a date (a daylight-saving gap) is moved to the instant after the gap; a repeated one takes its first occurrence (`zoneinfo` semantics) | Faizan (who sets it per organisation after deploy) |
+| Generation | `POST /timetables/{id}/generate-classes` creates the missing (slot, date) classes of a **published** timetable between `from` and `to` inside its academic period (defaults: today in the organisation's zone or the term start, to the term end). One class per slot and date (unique key; the timetable row lock serialises two runs), so it is idempotent; a cancelled class still holds its date and is not recreated. Occurrences with an unknown or ended assignment are `skipped_unassignable`; ones that clash with an existing class are `skipped_conflicting` (retried at the next run). A `scheduled-class.created` event per class, one audit entry per run that created any | none |
+| On publication | Publishing generates the whole default range in its own savepoint: if that fails (no zone yet) the timetable is still published, `scheduled_class_count` is 0 and the job recovers it | none |
+| Reconciliation job | `timetable-attendance.generate-classes`, organisation-scoped, idempotent, `default_cron` `*/15 * * * *`: for each published timetable, generates inside a bounded window (`TIMETABLE_ATTENDANCE_GENERATION_WINDOW_DAYS`, default 14). One failing timetable does not stop the others; with no zone the run reports `failed` with the reason | Faizan (scheduling it per organisation) |
+| Session closure job | `timetable-attendance.close-expired-sessions` was already declared on `eos.scheduler_jobs` (#609); it now also declares `default_cron` `*/5 * * * *`. Both declarations are in `application/jobs.py` | Faizan |
+| **Is it running?** | **Not proven.** Declaring a job does not schedule it: the scheduler seeds default schedules for *platform*-scoped jobs only, so until it also seeds organisation-scoped ones (or an operator creates each organisation's schedule) neither job runs. The compose file has `relay` and `scheduler` services, but I have no access to the deployment to see them run | Faizan |
+| Clashes | A new or rescheduled class that overlaps in time another class of its **section, instructor or room** is refused with 409 `class_conflict` and the list of what it clashes with (`conflicts`: kind, class id, shared value, times). Back-to-back classes, cancelled classes and unrelated sections, instructors and rooms are never refused. Rooms are compared as normalised text (case and spacing ignored) | Praveen (room ownership, Q4) |
+| Inconsistency to settle | Timetable **slots** still treat a shared room as a *warning* (FR-4, Q4), while a **class** now treats it as blocking because the approved direction names rooms. Free-text room labels can name two buildings' "Room 1" alike | Praveen, Faizan |

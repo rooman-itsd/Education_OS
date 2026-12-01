@@ -58,6 +58,31 @@ can still authenticate the person, but the callback and the bearer path refuse t
 erasure, also disable or delete the person in the realm's admin console (Users → the user → *Enabled* off, or
 *Delete*; *Sessions* → *Sign out* ends their realm sessions). Automating that belongs to `integrations/keycloak`.
 
+## Privacy Notice and data requests (DPDP gap D16)
+
+Users the organisation creates (staff, students) never saw the notice the first admin accepted at registration. Now
+every organisation user is asked once per notice version, and can file a request about their personal data.
+
+**The notice.** `GET /me/notice` answers the version in force and whether the caller acknowledged it;
+`POST /me/notice/acknowledge` with `{"version"}` records the version, the time and the user
+(`identity_notice_acknowledgement`, one row per user and version). Acknowledging again changes nothing; a version
+other than the one in force is refused (`409 notice_version_changed`), so nobody is recorded as having read a notice
+they were not shown. The version is not kept here: `hooks.notice_version` returns it, and apps/backend wires it to
+tenancy's `terms_version()` (`EOS_TERMS_VERSION`, else `DEFAULT_TERMS_VERSION`, equal to the public site's
+`LEGAL_VERSION`), the same value an organisation's registration records. When the notice changes, change those
+together (`service.py` says where); every user then sees the notice again at their next sign-in. Identity alone
+(no hook) knows no version and asks nobody. The web shell shows the notice at sign-in (apps/frontend).
+
+**Data requests.** `POST /me/data-requests` with `{"type", "details"}` records a request with status `open`:
+`withdraw_consent` (s.6(4)), `nominate` (s.14; needs `details`), `access` (s.11), `correction` and `erasure`
+(s.12), or `other`. `GET /me/data-requests` lists the caller's own. The organisation's admins
+(`identity:data-request:read`, `:manage`, granted to `org-admin`) list them with `GET /data-requests?status=open`,
+which names the filer, and close one with `POST /data-requests/{id}/close` and a note on what was done. A
+Grievance Officer who is not an admin needs those two keys through a role. It is a register, not an action:
+nothing is withdrawn, erased or changed until someone acts (erasing a user is `DELETE /users/{id}`; erasure of
+one person across modules is gap D9). Events carry ids, the version and the type, never the details or the note.
+Erasing a user clears the details of their requests and keeps the rest as the record of how they were handled.
+
 ## Signing in through Keycloak (ADR-0006)
 
 One Keycloak realm per organisation, named by the slug, served by the public proxy under

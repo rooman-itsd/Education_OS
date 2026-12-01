@@ -40,6 +40,15 @@ See `module.yaml`. This module must not import code from any other module under 
 - **Event delivery** (`platform/event-bus`): `application/consumers.py::handle_event` keeps local copies of
   academic-management's terms, offerings and sections. Until a relay calls it, those copies stay empty: registrations
   are accepted with `references_verified: false`, and the widget shows offering ids instead of course names.
+- **Erasure and export (DPDP, ADR-0009)**: `personal_data.py`, run by the handlers in `application/consumers.py`
+  (`CONSUMERS`, entry point `eos.event_consumers`) on `identity.user.erased` and `student-information.person.erased`.
+  Anonymised: `programme_enrolment` (`student_name` becomes "Erased person", `end_reason` removed) and
+  `course_registration` (`withdrawal_reason` removed), matched on `person_id`; the details of the module's own
+  `audit_entry` rows about those enrolments and registrations. Deleted: nothing. Kept: roll number, programme, dates,
+  status and the person id (now naming a tombstone), because academic-management, examinations, lms,
+  timetable-attendance and transcripts depend on these rows. Replays are recorded in `processed_event` and change
+  nothing more. `personal_data.PERSON_DATA` (entry point `eos.person_data`) exports the person's rows of every
+  table of this module, by organisation.
 
 ## Run and test
 ```

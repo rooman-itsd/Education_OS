@@ -15,6 +15,7 @@ from ..domain import rules
 from ..domain.rules import money, parse_money
 from ..infrastructure.config import load_settings
 from ..infrastructure.models import FeeHead, FeeStructure, Invoice, Payment, Refund
+from ..personal_data import PERSON_ERASED, USER_ERASED, on_person_erased, on_user_erased
 from . import service
 from .errors import FeesError
 from .service import _q
@@ -284,3 +285,12 @@ def handle(db: Session, name: str, payload: dict) -> dict:
             return _ignored(f"malformed payload: {type(e).__name__}: {e}")
         finally:
             db.rollback()  # nothing left open: the next event starts in its own scope
+
+
+# The event bus (`eos.event_consumers` entry point in backend/pyproject.toml) delivers these two itself: it calls each
+# handler with (db, event) in the event's organisation and commits after it (ADR-0009, personal_data.py). The events
+# above still reach `handle` through the host until they move onto the bus too.
+CONSUMERS = {
+    USER_ERASED: on_user_erased,
+    PERSON_ERASED: on_person_erased,
+}

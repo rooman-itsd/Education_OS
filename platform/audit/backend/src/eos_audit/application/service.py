@@ -15,7 +15,7 @@ from eos_core import events
 from eos_core.db import scoped, utcnow
 from eos_core.tenant import organisation_scope, platform_scope
 from eos_identity.application.service import get_user
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
 from ..domain.models import (
@@ -312,6 +312,81 @@ def redact_organisation(db: Session, organisation_id: str) -> int:
                 rec.organisation_id is None and (rec.context or {}).get("organisation_id") == organisation_id
             )
             if about:
+                rec.before, rec.after, rec.redacted = None, None, True
+                n += 1
+        db.flush()
+        return n
+
+
+# ---- One erased person (DPDP s.12(3), gaps D9 and D19; ADR-0009) ----
+
+PERSON_REDACTED = "person.redacted"  # the record audit appends about a redaction
+# Records a person redaction never touches: they record the erasure itself, hold ids only, and must still show that
+# it happened (module, action). audit_redact_person() spells out the same list.
+ERASURE_RECORDS = frozenset(
+    {("audit", PERSON_REDACTED), ("identity", "user.erased"), ("student-information", "person.erased")}
+)
+ERASED_USER_STATUS = "erased"
+PERSON_TABLE = "student_information_person"
+
+
+def is_erased(db: Session, organisation_id: str, person_id: str) -> bool:
+    """Whether `person_id` names an erased person of the organisation: an identity user with status `erased`, or a
+    student-information person with erased_at set (that table read only if the deployment has it, so audit imports no
+    module). audit_redact_person() applies the same rule in the database."""
+    with platform_scope():
+        user = get_user(db, person_id)
+        if user is not None:
+            return user.organisation_id == organisation_id and user.status == ERASED_USER_STATUS
+        columns = inspect(db.connection()).get_columns(PERSON_TABLE) if _has_table(db, PERSON_TABLE) else []
+        if not any(c["name"] == "erased_at" for c in columns):
+            return False
+        erased_at = db.execute(
+            text(f"SELECT erased_at FROM {PERSON_TABLE} WHERE id = :p AND organisation_id = :o"),  # noqa: S608
+            {"p": person_id, "o": organisation_id},
+        ).first()
+        return erased_at is not None and erased_at[0] is not None
+
+
+def _has_table(db: Session, name: str) -> bool:
+    return inspect(db.connection()).has_table(name)
+
+
+def _holds(value, needle: str) -> bool:
+    """Whether a JSON payload holds `needle` as a value at any depth (keys are not values)."""
+    if isinstance(value, dict):
+        return any(_holds(v, needle) for v in value.values())
+    if isinstance(value, list):
+        return any(_holds(v, needle) for v in value)
+    return value == needle
+
+
+def redact_person(db: Session, organisation_id: str, person_id: str) -> int:
+    """Tombstone the trail of one erased person: every record of the organisation, and every platform-level copy about
+    it, whose entity_id is the person's id or whose before/after payload holds the id as a value. The same tombstone
+    as an organisation purge (before and after removed, redacted true): who did what and when survives, the person's
+    data in the payloads does not. Refuses (AuditError 409) unless the person is erased. Run in a session that began in
+    platform scope. On PostgreSQL through audit_redact_person() (SECURITY DEFINER, the same refusal), since the API's
+    role cannot UPDATE a record. Returns how many records were redacted; a second run redacts nothing."""
+    if not organisation_id or not person_id:
+        raise AuditError(422, "an organisation and a person are required")
+    with platform_scope():
+        if not is_erased(db, organisation_id, person_id):
+            raise AuditError(409, "only an erased person's trail is redacted")
+        if db.get_bind().dialect.name == "postgresql":
+            return (
+                db.execute(text("SELECT audit_redact_person(:o, :p)"), {"o": organisation_id, "p": person_id}).scalar()
+                or 0
+            )
+        n = 0
+        for rec in db.scalars(select(AuditRecord).where(AuditRecord.redacted.is_(False))):
+            if (rec.module, rec.action) in ERASURE_RECORDS:
+                continue
+            ours = rec.organisation_id == organisation_id or (
+                rec.organisation_id is None and (rec.context or {}).get("organisation_id") == organisation_id
+            )
+            about = rec.entity_id == person_id or _holds(rec.before, person_id) or _holds(rec.after, person_id)
+            if ours and about:
                 rec.before, rec.after, rec.redacted = None, None, True
                 n += 1
         db.flush()

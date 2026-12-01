@@ -6,11 +6,12 @@ from eos_core.db import get_db
 from eos_core.settings import settings
 from eos_identity.api.deps import Principal, require
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
-from ..application import service
-from ..application.service import TenancyError
+from ..application import people, service
+from ..application.service import ExportRateLimitedError, TenancyError
 
 router = APIRouter(tags=["tenancy"])
 
@@ -68,6 +69,10 @@ class Approve(BaseModel):
 
 class Reject(BaseModel):
     reason: str = ""
+
+
+class TermsAcceptance(BaseModel):
+    terms_version: str | None = Field(default=None, max_length=40)
 
 
 class Impersonate(BaseModel):
@@ -135,7 +140,49 @@ def organisation(
     p: Principal = Depends(require("tenancy:organisation:read", organisation=True)), db: Session = Depends(get_db)
 ):
     try:
-        return service.get_organisation(db, p.organisation_id).to_dict()
+        return service.organisation_view(service.get_organisation(db, p.organisation_id))
+    except TenancyError as e:
+        raise _err(e) from e
+
+
+@router.post("/organisation/terms/accept")
+def accept_terms(
+    body: TermsAcceptance | None = None,
+    p: Principal = Depends(require("tenancy:organisation:manage", organisation=True)),
+    db: Session = Depends(get_db),
+):
+    """An organisation administrator accepts the Terms of Service / Privacy Notice version in force now, on the
+    organisation's behalf. Not during impersonation: a super admin cannot consent for an organisation."""
+    if p.impersonated_by:
+        raise HTTPException(403, "the terms cannot be accepted during an impersonation session")
+    try:
+        org = service.accept_terms(
+            db, p.organisation_id, user_id=p.user_id, version=body.terms_version if body else None
+        )
+    except TenancyError as e:
+        raise _err(e) from e
+    return service.organisation_view(org)
+
+
+class OrganisationPatch(BaseModel):
+    """PATCH /organisation. Only `timezone` is implemented: the contract's `name`, `logo_document_id` and `settings` are
+    refused (400) until they are built, rather than accepted and ignored."""
+
+    model_config = {"extra": "forbid"}
+    timezone: str | None = None
+
+
+@router.patch("/organisation")
+def update_organisation(
+    body: OrganisationPatch,
+    p: Principal = Depends(require("tenancy:organisation:manage", organisation=True)),
+    db: Session = Depends(get_db),
+):
+    """Set or clear the organisation's IANA time zone (`{"timezone": "Asia/Kolkata"}`, or null to clear it)."""
+    if "timezone" not in body.model_fields_set:
+        raise HTTPException(400, "nothing to update: send timezone")
+    try:
+        return service.set_timezone(db, p.organisation_id, body.timezone).to_dict()
     except TenancyError as e:
         raise _err(e) from e
 
@@ -145,6 +192,34 @@ def entitlement(
     p: Principal = Depends(require("tenancy:organisation:read", organisation=True)), db: Session = Depends(get_db)
 ):
     return service.entitlement(db, p.organisation_id)
+
+
+def _export_download(doc: dict) -> Response:
+    filename = f"{doc['organisation']['slug']}-export-{doc['exported_at'][:10]}.json"
+    return Response(
+        content=json.dumps(doc, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/organisation/export")
+def own_export(
+    p: Principal = Depends(require("tenancy:organisation:export", organisation=True)), db: Session = Depends(get_db)
+):
+    """The caller's own organisation as one JSON document (DPDP data export), as a download: the super admin's
+    export, for this organisation only. At most once per TENANCY_SELF_EXPORT_INTERVAL_MINUTES (default 60)."""
+    try:
+        doc = service.export_own_organisation(db, p.organisation_id, actor=p.user_id)
+    except ExportRateLimitedError as e:
+        return JSONResponse(
+            {"detail": str(e), "code": e.code, "retry_after": e.retry_after},
+            status_code=429,
+            headers={"Retry-After": str(e.retry_after)},
+        )
+    except TenancyError as e:
+        raise _err(e) from e
+    return _export_download(doc)
 
 
 @router.put("/organisation/modules/{module:path}")
@@ -215,7 +290,7 @@ def admin_get(
 ):
     try:
         org = service.get_organisation(db, org_id)
-        return {**org.to_dict(), "entitlement": service.entitlement(db, org_id)}
+        return service.organisation_view(org, entitlement=service.entitlement(db, org_id))
     except TenancyError as e:
         raise _err(e) from e
 
@@ -272,12 +347,7 @@ def admin_export(
         doc = service.export_organisation(db, org_id, actor=p.user_id)
     except TenancyError as e:
         raise _err(e) from e
-    filename = f"{doc['organisation']['slug']}-export-{doc['exported_at'][:10]}.json"
-    return Response(
-        content=json.dumps(doc, ensure_ascii=False),
-        media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    return _export_download(doc)
 
 
 @router.delete("/admin/organisations/{org_id}")
@@ -322,3 +392,47 @@ def admin_purge(
         return service.purge_organisation(db, org_id, actor=p.user_id, force=bool(body and body.force))
     except TenancyError as e:
         raise _err(e) from e
+
+
+# ---- per-person export (DPDP s.11, gap D8; ADR-0009) ----
+
+
+def _person_download(doc: dict) -> Response:
+    who = doc["person"]["person_id"] or doc["person"]["user_id"]
+    filename = f"person-{who}-export-{doc['exported_at'][:10]}.json"
+    return Response(
+        content=json.dumps(doc, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/organisation/people/export")
+def person_export(
+    person_id: str | None = Query(default=None, max_length=64),
+    user_id: str | None = Query(default=None, max_length=64),
+    p: Principal = Depends(require("tenancy:person:export", organisation=True)),
+    db: Session = Depends(get_db),
+):
+    """Everything own organisation holds about one person (DPDP s.11), named by person id, user id or both."""
+    try:
+        doc = people.export_person(db, p.organisation_id, person_id=person_id, user_id=user_id, actor=p.user_id)
+    except TenancyError as e:
+        raise _err(e) from e
+    return _person_download(doc)
+
+
+@router.get("/admin/organisations/{org_id}/people/export")
+def admin_person_export(
+    org_id: str,
+    person_id: str | None = Query(default=None, max_length=64),
+    user_id: str | None = Query(default=None, max_length=64),
+    p: Principal = Depends(require("platform:organisation:export")),
+    db: Session = Depends(get_db),
+):
+    """The same document for any organisation, for a super admin answering a request through the operator."""
+    try:
+        doc = people.export_person(db, org_id, person_id=person_id, user_id=user_id, actor=p.user_id)
+    except TenancyError as e:
+        raise _err(e) from e
+    return _person_download(doc)

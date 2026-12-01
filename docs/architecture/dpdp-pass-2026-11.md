@@ -175,6 +175,17 @@ financial data (hr-payroll, fees-accounts concessions), children's data (below),
 - Users the organisation creates (`POST /identity/users`) and students signing in see no notice and give no consent.
   That is the institution's notice to give (section 1); the platform could show the institution's notice at first
   sign-in (gap D16).
+- Changing the terms: nothing asked existing organisations to accept a new version (gap D17). #760: the
+  organisation read carries `terms_current` and `terms_version_current`; while it is false the admin console shows
+  a banner linking to `#/terms` with an Accept button, and `POST /organisation/terms/accept` (org-admin, not during
+  impersonation) records the version, time and user and publishes `tenancy.organisation.terms_accepted`. Sign-in
+  is not blocked. That event is not audited yet (platform/audit's list).
+- ~~Users the organisation creates (`POST /identity/users`) and students signing in see no notice and give no
+  consent~~ (gap D16, **fixed in #756 and #762**, 30 November): every organisation user is shown the Privacy Notice
+  in force at sign-in until they acknowledge it, and identity records the version, time and user per user
+  (`identity_notice_acknowledgement`); the version is tenancy's `terms_version()`, the one registration records, so a
+  new version asks everyone again. Still the platform's notice: an institution that wants its own notice shown needs
+  more work (the notice is the institution's to give, section 1).
 - Changing the terms: nothing asks existing organisations to accept a new version (gap D17).
 - The public admissions routes, once the gateway exposes them, take an applicant's name, email, phone and date of
   birth with no notice, consent or age check (gap D18).
@@ -196,9 +207,11 @@ Tests run on 20 November 2026 against `72ce9d2f`, SQLite, with the repository's 
 
 **Gaps found here.**
 
-- **Export is super admin only** (`platform:organisation:export`). An institution cannot download its own data; it
-  must ask (the terms say so). Files are references only: platform/documents is not enabled, and when it is, the
-  export must include the files (gap D12).
+- **Export was super admin only** (`platform:organisation:export`). #757 adds `GET /organisation/export` for an
+  org-admin (`tenancy:organisation:export`): the same document for the caller's own organisation, once an hour
+  (429 `export_rate_limited`), audited through `tenancy.organisation.exported` with the administrator as actor and
+  `self_service: true`. Files are still references only: platform/documents is not enabled, and when it is, the
+  export must include the files (gap D12, the files part).
 - **The purge runs by hand.** Nothing schedules it (`platform/tenancy/README.md`, "Who runs the purge"); retention is
   kept only if a super admin runs `POST .../purge` after `delete_after` (gap D11).
 - **Stored files survive the purge.** The purge deletes `documents_document` rows but not the objects in storage;
@@ -224,9 +237,9 @@ the means. For account and billing data the operator answers through the Grievan
 | Information about processing (s.11): a summary of the data, the processing, and who it was shared with | Organisation export (super admin, whole organisation). The privacy notice lists processors | **Partial.** No per-person summary or export; an institution must assemble one from the module screens or ask for a filtered export (gap D8) |
 | Correction, completion, updating (s.12(1), (2)) | Most modules have update routes for their own records (e.g. student-information `PATCH` person, hr-payroll employee) | **Partial.** identity has no route to change a user's name or email, or to disable or delete a user (`platform/identity/backend/src/eos_identity/api/router.py`: login, OIDC, `me`, list and create users only) (gap D10) |
 | Erasure (s.12(3)) | Whole-organisation purge only | **Gap.** No erasure of one person across modules; the audit trail keeps names in before/after payloads for 7 years and cannot be redacted per person (gaps D9, D19) |
-| Withdraw consent (s.6(4)) | Wearables and DigiLocker links can be revoked (not enabled) | **Gap** at platform level: handled by request to the institution or the Grievance Officer (gap D16) |
+| Withdraw consent (s.6(4)) | Wearables and DigiLocker links can be revoked (not enabled). Any user files a withdrawal request under Your profile, Your data (`POST /identity/me/data-requests`, #756, #762); the organisation's admins list and close it with a note (`GET /identity/data-requests`) | **By request** (D16): a register, nothing is withdrawn automatically; the institution acts on it |
 | Grievance redressal (s.13) | `governance/grievance` is the institution's student grievance process (POSH, ragging), not data-protection grievances | **Gap** until the Grievance Officer is named and the notice published (D4). The notice promises an answer within 30 days; counsel to check against the Rules |
-| Nomination (s.14) | none | **Gap**, handled by request (D16) |
+| Nomination (s.14) | A nomination request names the nominee (`type: nominate`, details required), recorded the same way (#756) | **By request** (D16): no nominee field or nominee sign-in; the institution records it |
 | Complaint to the Data Protection Board | stated in the notice | Done in #667 once published |
 
 ## 7. Children's data (s.9)
@@ -302,11 +315,13 @@ student data at scale; **Medium** and **Low** after launch. Owners are suggestio
 | D9 | No erasure of one person across modules | Medium | Faizan, Himanshu | An erasure job by person keys over the same tables, with a per-person audit tombstone (needs an audit function like `audit_redact_organisation`) |
 | D10 | identity cannot update, disable or delete a user | High | Himanshu | `PATCH /identity/users/{id}` (name, email, roles, status) and `DELETE` or anonymise; also needed to offboard staff |
 | D11 | The organisation purge is not scheduled | Medium | Himanshu | A scheduler job that purges organisations past `delete_after`; until then a runbook step |
-| D12 | Export is super admin only; files are references only | Medium | Faizan | An org-admin export route; files included once documents is enabled |
+| D12 | Export is super admin only; files are references only | Medium | Faizan | **Org-admin export: #757** (`GET /organisation/export`, `tenancy:organisation:export`, once an hour per organisation, audited). Still open: files included once documents is enabled |
 | D13 | The purge leaves documents' stored files | Medium (before enabling documents) | Himanshu | documents consumes `tenancy.organisation.purged` and deletes the organisation's objects |
 | D14 | `NOTIFICATION_HISTORY_RETENTION_DAYS` is not implemented | Medium | Himanshu | A notification prune job (bodies and addresses), as audit and event-bus have |
 | D15 | Invoices are purged, GST law needs them kept | Medium | Faizan | Legal-retention exception for `billing_invoice` (keep, detach from the organisation), decided by counsel |
 | D16 | No platform notice for created users, no consent withdrawal or nomination | Medium | Faizan | Institution notice shown at first sign-in with acceptance recorded per user; withdrawal and nomination by request until then |
+| D17 | Existing organisations are never asked to accept a new terms version | Low | Faizan | **Fixed, #760**: `terms_current` on the organisation read, an admin-console banner, `POST /organisation/terms/accept`. Follow-up: platform/audit to record `tenancy.organisation.terms_accepted` |
+| D16 | No platform notice for created users, no consent withdrawal or nomination | Medium | Faizan | **Fixed, #756 (identity) and #762 (web shell).** The Privacy Notice in force is shown at sign-in until acknowledged; version, time and user recorded per user, asked again on a new version. `POST /identity/me/data-requests` records withdrawal of consent, nomination, access, correction and erasure requests (`open`) for the organisation's admins, who list and close them with a note. A register, not an automatic action (erasure across modules is D9). Open: the institution's own notice in place of the platform's, and the admin screen for the register (API only today) |
 | D17 | Existing organisations are never asked to accept a new terms version | Low | Faizan | Compare `terms_version` with the current one at admin sign-in and ask again |
 | D18 | Public admissions routes take applicant data with no notice, consent or age check | High (before exposing them) | Praveen | Notice link, consent box, guardian consent for minors, recorded with the application |
 | D19 | Audit keeps names in payloads for 7 years with no per-person redaction | Low | Himanshu | Part of D9 |

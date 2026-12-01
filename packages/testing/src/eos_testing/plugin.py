@@ -23,9 +23,7 @@ def fake_audit() -> FakeAudit:
 
 @pytest.fixture
 def fake_notification() -> FakeNotification:
-    fake = FakeNotification()
-    fake.start()
-    return fake
+    return FakeNotification()
 
 
 @pytest.fixture

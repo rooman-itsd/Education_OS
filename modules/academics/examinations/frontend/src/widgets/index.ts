@@ -3,6 +3,8 @@ import { ExamDuties } from "./ExamDuties";
 import { ExamSchedule } from "./ExamSchedule";
 import { HallTicketsIssued } from "./HallTicketsIssued";
 import { ResultsPending } from "./ResultsPending";
+import { ResultsSummary } from "./ResultsSummary";
+import { UpcomingAssessments } from "./UpcomingAssessments";
 import "./widgets.css";
 
 /**
@@ -13,7 +15,8 @@ import "./widgets.css";
  * through this module's generated API client in ../api.
  *
  * Data, endpoint and permission per the PRD, section 7 (PR #183): the three Examination Staff widgets, and
- * examinations.exam-duties for the Faculty dashboard.
+ * examinations.exam-duties for the Faculty dashboard and examinations.upcoming-assessments for the Student one (exam sessions
+ * only, PRD Q6).
  */
 export const widgets: DashboardWidget[] = [
   {
@@ -41,11 +44,27 @@ export const widgets: DashboardWidget[] = [
     component: ResultsPending,
   },
   {
+    id: "examinations.results-summary",
+    title: "Results summary",
+    permission: "examinations:report:read-department",
+    kind: "panel",
+    size: "2x1",
+    component: ResultsSummary,
+  },
+  {
     id: "examinations.exam-duties",
     title: "My exam duties",
     permission: "examinations:duty:read-own",
     kind: "list",
     size: "2x1",
     component: ExamDuties,
+  },
+  {
+    id: "examinations.upcoming-assessments",
+    title: "Upcoming assessments",
+    permission: "examinations:session:read-own",
+    kind: "list",
+    size: "2x1",
+    component: UpcomingAssessments,
   },
 ];

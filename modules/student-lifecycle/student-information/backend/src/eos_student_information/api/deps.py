@@ -20,6 +20,7 @@ PERM_PERSON_WRITE = "student-information:person:write"
 PERM_STATUS_MANAGE = "student-information:status:manage"
 PERM_DOCUMENT_MANAGE = "student-information:document:manage"
 PERM_ID_CARD_MANAGE = "student-information:id-card:manage"
+PERM_PERSON_ERASE = "student-information:person:erase"
 
 
 def current_actor(
