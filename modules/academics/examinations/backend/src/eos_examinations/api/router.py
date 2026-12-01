@@ -440,6 +440,15 @@ def moderate_marks(
     return _run(mks.moderate_marks, db, a, exam_paper_id, body)
 
 
+@router.post("/papers/{exam_paper_id}/moderation/complete")
+def complete_moderation(
+    exam_paper_id: str,
+    a: Actor = Depends(require(k.MARKS_MODERATE_ASSIGNED)),
+    db: Session = Depends(get_db),
+):
+    return _run(mks.complete_moderation, db, a, exam_paper_id)
+
+
 @router.post("/papers/{exam_paper_id}/lock")
 def lock_marks(
     exam_paper_id: str,

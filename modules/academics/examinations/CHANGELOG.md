@@ -3,6 +3,12 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- Results lifecycle (issue #325, directions L and M): migration `ex_0013` adds `moderation_completed_at` and `moderation_completed_by` to `examinations_exam_paper`
+  (nullable, no row changed). `completeModeration` (`POST /papers/{id}/moderation/complete`, the assigned moderator) is required before `lockMarks`
+  (409 `moderation_not_completed`); after it `moderateMarks` answers 409 `moderation_completed`; the results-pending report's `awaiting_lock` stage now has
+  papers. Results carry `marks_obtained`, `maximum_marks`, `percentage`, `outcome` (`pass`, `fail`, or `absent` when no component was sat), `absent_components`,
+  `revision` and `exam_cycle_name`; grading is unchanged (how an absent result is graded is an open policy question). See docs/reviewer-decisions.md section 24.
+  Tests: `test_api_result_fields.py`, `test_api_marks.py`, `test_api_result_reports.py`, `test_migrations.py` (ex_0013).
 - Exam sessions now carry what the contract declares and the Exam schedule widget needs (found by the examination-staff e2e journey): each session paper has
   `course_code` and `course_title` when the offering read model has them (omitted otherwise), and `candidate_count` is the number of distinct students who are
   candidates of the session's papers and not ineligible (it was always 0). Tests: `test_api_session_facts.py`; the four examination-staff data journeys in

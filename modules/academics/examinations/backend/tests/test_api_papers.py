@@ -88,6 +88,8 @@ def test_create_makes_one_draft_paper_per_listed_component_with_the_components_m
         "duration_minutes": 90,
         "exam_session_id": None,
         "status": "draft",
+        "moderation_completed_at": None,
+        "moderation_completed_by": None,
     }
     assert ok(client.get(f"{URL}/{paper['id']}", headers=h)) == paper
     # the other component can be added later; the first is not repeated
@@ -394,6 +396,8 @@ def test_a_populated_offering_row_is_served_on_create_get_list_and_update(client
         "duration_minutes": None,
         "exam_session_id": None,
         "status": "draft",
+        "moderation_completed_at": None,
+        "moderation_completed_by": None,
     }
 
 

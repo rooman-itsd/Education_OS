@@ -132,6 +132,8 @@ def _paper_bodies(db: Session, rows: list[ExamPaperRow]) -> list[dict]:
             "duration_minutes": r.duration_minutes,
             "exam_session_id": links.get(r.id),
             "status": r.status,
+            "moderation_completed_at": iso(r.moderation_completed_at),
+            "moderation_completed_by": r.moderation_completed_by,
             # the contract types `title` as a string (not nullable), so an untitled paper omits it
             **({"title": r.title} if r.title is not None else {}),
             **_offering_fields(offerings.get(r.course_offering_id)),

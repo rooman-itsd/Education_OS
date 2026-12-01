@@ -324,6 +324,13 @@ def moderate_marks(db: Session, actor: Actor, exam_paper_id: str, body: object) 
     sch._require_fields(data, ("reason",))
     moderation = base._domain(mk.parse_moderation, data)
     _require_status(row, pap.MODERATION)
+    if row.moderation_completed_at is not None:
+        raise ExaminationsError(
+            409,
+            "moderation_completed",
+            "moderation of this paper is completed, so its marks are no longer adjusted",
+            exam_paper_id=row.id,
+        )
     candidates = _candidates_by_id(db, exam_paper_id)
     eligible = {c.id for c in _eligible(db, exam_paper_id)}
     entries = _entries_of(db, list(eligible))
@@ -374,12 +381,44 @@ def moderate_marks(db: Session, actor: Actor, exam_paper_id: str, body: object) 
 
 
 @base.transactional
+def complete_moderation(db: Session, actor: Actor, exam_paper_id: str) -> dict:
+    """Approved direction L: the assigned moderator says moderation of the paper is complete (FR-11). Needs the paper in
+    `moderation`, the caller's moderation duty (as `moderateMarks`), and not their own evaluation of the paper. Idempotent: a
+    paper already completed is returned unchanged and nothing is audited twice. After it the paper's marks are no longer
+    adjusted and `lockMarks` may run; before it `lockMarks` answers 409 `moderation_not_completed`."""
+    row = _locked_paper(db, exam_paper_id)
+    _authorise(db, actor, exam_paper_id, wide=None, narrow=MARKS_MODERATE_ASSIGNED, duty_types=(MODERATION_DUTY,))
+    _require_separation(db, actor, exam_paper_id, acting_as="moderator", holds=EVALUATION)
+    _require_status(row, pap.MODERATION)
+    if row.moderation_completed_at is None:
+        row.moderation_completed_at, row.moderation_completed_by = base.clock(), actor.user_id
+        base._audit(
+            db,
+            actor,
+            "exam_paper.moderation_completed",
+            "exam_paper",
+            row,
+            before={"moderation_completed_at": None},
+            after={"moderation_completed_at": row.moderation_completed_at, "moderation_completed_by": actor.user_id},
+        )
+    db.commit()
+    return sch._paper_bodies(db, [row])[0]
+
+
+@base.transactional
 def lock_marks(db: Session, actor: Actor, exam_paper_id: str) -> dict:
     """FR-12: locks the marks of a paper in `moderation`, once every eligible candidate has marks or is absent. Locked
     marks change only through result revision."""
     row = _locked_paper(db, exam_paper_id)
     require(actor, MARKS_LOCK)
     _require_status(row, pap.MODERATION)
+    if row.moderation_completed_at is None:
+        raise ExaminationsError(
+            409,
+            "moderation_not_completed",
+            "the moderator has not completed moderation of this paper, so its marks cannot be locked yet",
+            exam_paper_id=row.id,
+        )
     candidates = _eligible(db, exam_paper_id)
     entries = _entries_of(db, [c.id for c in candidates])
     _require_complete(candidates, entries)
@@ -400,4 +439,4 @@ def lock_marks(db: Session, actor: Actor, exam_paper_id: str) -> dict:
     return sch._paper_bodies(db, [row])[0]
 
 
-__all__ = ["enter_marks", "list_marks", "lock_marks", "moderate_marks", "submit_marks"]
+__all__ = ["complete_moderation", "enter_marks", "list_marks", "lock_marks", "moderate_marks", "submit_marks"]
