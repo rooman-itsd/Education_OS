@@ -65,6 +65,10 @@ export default defineConfig({
   // Signs in once so the dev server has compiled every module before the journeys start (warmup.ts).
   globalSetup: "./warmup.ts",
   fullyParallel: false,
+  // The dev server compiles a module the first time a page needs it, so the first widget a journey looks at can take longer than
+  // Playwright's 5 s default to appear on a cold start. A longer wait does not loosen any assertion: it only stops a slow start being
+  // reported as a missing widget (the journeys still fail, just later, when the text really is not there).
+  expect: { timeout: 15_000 },
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   // Traces, screenshots and the HTML report go under .cache/, which .gitignore already covers.

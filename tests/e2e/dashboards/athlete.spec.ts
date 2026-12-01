@@ -258,7 +258,7 @@ test.describe("with sports data", () => {
     const panel = widget(page, "Performance trend");
     await expect(panel.getByText("No results recorded yet")).toHaveCount(0);
     const trend = panel.getByRole("listitem", { name: "100 m sprint" });
-    await expect(trend.getByText("11.6 s")).toBeVisible();
+    await expect(trend.getByText("11.6 s")).toBeVisible({ timeout: 20_000 }); // the widget loads after sign-in: wait for it, do not race it
     await expect(trend.getByText(/^Improved 0\.3 s since /)).toBeVisible();
   });
 

@@ -243,7 +243,7 @@ test.describe("with sports data", () => {
     await signIn(page, user);
     const panel = widget(page, "Squad overview");
     await expect(panel.getByText("No athletes yet")).toHaveCount(0);
-    await expect(panel.locator("dl > div").filter({ hasText: "Athletes" })).toHaveText("Athletes2");
+    await expect(panel.locator("dl > div").filter({ hasText: "Athletes" })).toHaveText("Athletes2", { timeout: 20_000 }); // wait for the widget to load, do not race it
     await expect(panel.getByText("Asha Verma")).toBeVisible();
     await expect(panel.getByText("Rohit Nair")).toBeVisible();
     await expect(panel.getByText(/100 m sprint 11\.6 s/)).toHaveCount(2);
