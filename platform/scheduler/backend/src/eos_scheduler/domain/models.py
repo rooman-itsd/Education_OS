@@ -72,5 +72,7 @@ class SeededOrganisationDefault(Base):
 
     __tablename__ = "scheduler_seeded_organisation_default"
     job: Mapped[str] = mapped_column(String(120), primary_key=True)
-    organisation_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, index=True
+    )  # RLS filters on it (scheduler_0004)
     seeded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
