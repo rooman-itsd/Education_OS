@@ -18,6 +18,7 @@ import yaml
 from eos_student_information.api.deps import (
     PERM_DOCUMENT_MANAGE,
     PERM_ID_CARD_MANAGE,
+    PERM_PERSON_ERASE,
     PERM_PERSON_READ,
     PERM_PERSON_WRITE,
     PERM_STATUS_MANAGE,
@@ -58,7 +59,7 @@ def test_routes_and_methods_match_openapi(openapi):
     }
 
     assert implemented_routes == contract_routes
-    assert len(contract_routes) == 15
+    assert len(contract_routes) == 16
 
 
 def test_enums_match_openapi_schemas(openapi):
@@ -136,14 +137,15 @@ def test_permission_catalogue_matches_dependency_constants(permissions):
         PERM_STATUS_MANAGE,
         PERM_DOCUMENT_MANAGE,
         PERM_ID_CARD_MANAGE,
+        PERM_PERSON_ERASE,
     }
 
     assert declared_keys == contract_keys
-    assert len(declared_keys) == 5
+    assert len(declared_keys) == 6
 
 
 def test_contracted_events_catalog(events):
-    """All 7 events in contracts/events.yaml are accounted for."""
+    """All 8 events in contracts/events.yaml are accounted for."""
     contract_event_names = {e["name"] for e in events["events"]}
     expected_event_names = {
         "student-information.person.created",
@@ -151,6 +153,7 @@ def test_contracted_events_catalog(events):
         "student-information.person.status-changed",
         "student-information.person.account-linked",
         "student-information.person.guardian-consent-changed",
+        "student-information.person.erased",
         "student-information.id-card.issued",
         "student-information.id-card.revoked",
     }
@@ -161,11 +164,19 @@ def test_account_linked_payload_matches_the_published_fields(events):
     """The account-linked payload and the identity_user_id added to person.created are what the service publishes."""
     by_name = {e["name"]: e for e in events["events"]}
     account_linked = by_name["student-information.person.account-linked"]
-    assert set(account_linked["consumers"]) == {"lms", "timetable-attendance"}
+    assert set(account_linked["consumers"]) == {"examinations", "lms", "timetable-attendance"}
     linked = account_linked["payload"]
     assert set(linked) == {"organisation_id", "person_id", "identity_user_id", "linked", "previous_identity_user_id"}
     assert linked["identity_user_id"] == "uuid?" and linked["linked"] == "boolean"
     assert by_name["student-information.person.created"]["payload"]["identity_user_id"] == "uuid?"
+
+
+def test_person_erased_payload_matches_the_published_fields(events):
+    """person.erased carries the ids and the time, never a name (ADR-0009)."""
+    by_name = {e["name"]: e for e in events["events"]}
+    erased = by_name["student-information.person.erased"]["payload"]
+    assert set(erased) == {"organisation_id", "person_id", "identity_user_id", "erased_at"}
+    assert erased["identity_user_id"] == "uuid?"
 
 
 def test_unresolved_email_contract_discrepancy_flagged(openapi, events):

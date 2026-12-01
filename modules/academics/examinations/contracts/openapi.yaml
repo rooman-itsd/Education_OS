@@ -52,6 +52,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/ExamCycle" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [exam-cycles]
       summary: Create an exam cycle
@@ -69,6 +70,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ExamCycle" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
@@ -86,6 +88,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamCycle" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [exam-cycles]
@@ -105,6 +108,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ExamCycle" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -134,6 +138,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamCycle" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -160,6 +165,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/AssessmentScheme" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [schemes]
       summary: Create a draft assessment scheme for a course offering
@@ -178,6 +184,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AssessmentScheme" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
@@ -195,6 +202,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AssessmentScheme" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     put:
       tags: [schemes]
@@ -214,6 +222,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AssessmentScheme" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
@@ -238,6 +247,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AssessmentScheme" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -261,6 +271,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/GradingScheme" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [schemes]
       summary: Create a grading scheme
@@ -278,6 +289,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/GradingScheme" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
   /grading-schemes/{grading_scheme_id}:
@@ -294,6 +306,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/GradingScheme" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     put:
       tags: [schemes]
@@ -313,6 +326,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/GradingScheme" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
@@ -331,6 +345,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/GradingScheme" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ---------------------------------------------------------------- papers
@@ -338,8 +353,9 @@ paths:
     get:
       tags: [papers]
       summary: List exam papers
+      description: "Scope: examinations:paper:read-assigned lists the papers the caller holds an exam duty for (evaluation or moderation of the paper, or invigilation of a session it is written in); examinations:paper:read widens it to every paper of the organisation."
       operationId: listExamPapers
-      x-permission: examinations:paper:read
+      x-permission: examinations:paper:read-assigned
       parameters:
         - $ref: "#/components/parameters/ExamCycleQuery"
         - { name: course_offering_id, in: query, schema: { type: string, format: uuid } }
@@ -358,6 +374,8 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/ExamPaper" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [papers]
       summary: Create exam papers for a course offering in a cycle
@@ -380,6 +398,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/ExamPaper" } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
@@ -389,14 +408,17 @@ paths:
     get:
       tags: [papers]
       summary: Get an exam paper
+      description: "Scope: examinations:paper:read-assigned reads a paper the caller holds an exam duty for; examinations:paper:read widens it to every paper of the organisation."
       operationId: getExamPaper
-      x-permission: examinations:paper:read
+      x-permission: examinations:paper:read-assigned
       responses:
         "200":
           description: Exam paper
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamPaper" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [papers]
@@ -419,6 +441,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ExamPaper" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -449,6 +472,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/ExamSession" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [sessions]
       summary: Schedule an exam session
@@ -467,6 +491,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ExamSession" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
@@ -484,6 +509,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [sessions]
@@ -503,6 +529,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ExamSession" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -526,6 +553,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -557,6 +585,9 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/Candidate" } }
                   total: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /exam-cycles/{exam_cycle_id}/eligibility-runs:
     parameters:
@@ -566,8 +597,11 @@ paths:
       summary: Determine eligibility for a cycle
       description: |
         Creates or refreshes candidates from registration and applies the eligibility inputs (FR-7).
-        Inputs whose source is not yet available leave candidates pending. Manual overrides are kept.
-        Publishes examinations.candidate.eligibility-determined per student.
+        Inputs whose source is not yet available leave candidates pending. Manual overrides are kept, and so are candidates
+        that already have marks. Registration types: a regular registration makes a candidate in a cycle that is not
+        supplementary; supplementary and backlog registrations make candidates in a supplementary cycle only. The minimum
+        attendance is the cycle's min_attendance_percent. Publishes examinations.candidate.eligibility-determined for each
+        student whose candidacy was created or changed.
       operationId: determineEligibility
       x-permission: examinations:candidate:determine
       requestBody:
@@ -586,6 +620,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/EligibilityRunResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -595,7 +632,7 @@ paths:
     patch:
       tags: [candidates]
       summary: Override a candidate's eligibility
-      description: Reason is mandatory; recorded as a manual_override reason (FR-7).
+      description: "Reason is mandatory; recorded as a manual_override reason (FR-7). Only eligible or ineligible can be set; a candidate who has marks cannot be made ineligible (409 candidate_has_marks)."
       operationId: overrideCandidateEligibility
       x-permission: examinations:candidate:override
       requestBody:
@@ -615,6 +652,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Candidate" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -642,6 +681,8 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/HallTicket" } }
                   total: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /exam-cycles/{exam_cycle_id}/hall-tickets:
     parameters:
@@ -652,7 +693,9 @@ paths:
       description: |
         Issues tickets to students with at least one eligible paper, for the whole cycle or the listed
         students. Re-issues withheld tickets; revoked tickets get a new ticket. Stores the file through
-        platform/documents. Publishes examinations.hall-ticket.issued per ticket (FR-8).
+        platform/documents (not yet: document_id stays null until the SDK client exists). Publishes
+        examinations.hall-ticket.issued per ticket (FR-8). A student whose issued ticket already lists the same papers is
+        left alone, so a repeat issues nothing. A cycle whose results are published answers 409 cycle_results_published.
       operationId: issueHallTickets
       x-permission: examinations:hall-ticket:issue
       requestBody:
@@ -670,6 +713,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/IssueHallTicketsResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -679,6 +724,7 @@ paths:
     post:
       tags: [hall-tickets]
       summary: Withhold a hall ticket
+      description: An issued ticket is withheld with a reason and can be issued again. A repeat returns the ticket unchanged; a revoked ticket answers 409 invalid_status_transition.
       operationId: withholdHallTicket
       x-permission: examinations:hall-ticket:withhold
       requestBody:
@@ -692,6 +738,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HallTicket" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -701,7 +749,7 @@ paths:
     post:
       tags: [hall-tickets]
       summary: Revoke a hall ticket
-      description: Final; issuing again creates a new ticket.
+      description: Final; issuing again creates a new ticket. A repeat returns the ticket unchanged.
       operationId: revokeHallTicket
       x-permission: examinations:hall-ticket:revoke
       requestBody:
@@ -715,6 +763,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HallTicket" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -746,6 +796,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/ExamDuty" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [duties]
       summary: Assign an exam duty
@@ -764,6 +815,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ExamDuty" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
@@ -786,10 +838,31 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamDuty" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
   # ----------------------------------------------------------------- marks
+  /papers/{exam_paper_id}/marks-entry:
+    parameters:
+      - $ref: "#/components/parameters/ExamPaperId"
+    post:
+      tags: [marks]
+      summary: Open a scheduled paper for marks entry
+      description: "An explicit controller decision: a paper whose session has ended does not move by itself. Moves a scheduled paper to marks_entry (FR-10). A paper already in marks_entry is returned unchanged and nothing is audited, so a repeated request is safe; a draft paper, or one past marks_entry, answers 409 invalid_status_transition, and a paper of a cycle whose results are published answers 409 cycle_results_published."
+      operationId: openMarksEntry
+      x-permission: examinations:paper:manage
+      responses:
+        "200":
+          description: Paper in marks_entry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExamPaper" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /papers/{exam_paper_id}/marks:
     parameters:
       - $ref: "#/components/parameters/ExamPaperId"
@@ -813,6 +886,7 @@ paths:
                   paper_status: { $ref: "#/components/schemas/PaperStatus" }
                   items: { type: array, items: { $ref: "#/components/schemas/MarkEntry" } }
                   total: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     put:
@@ -838,6 +912,7 @@ paths:
                   exam_paper_id: { type: string, format: uuid }
                   items: { type: array, items: { $ref: "#/components/schemas/MarkEntry" } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
@@ -866,6 +941,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamPaper" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -896,10 +972,31 @@ paths:
                   exam_paper_id: { type: string, format: uuid }
                   items: { type: array, items: { $ref: "#/components/schemas/MarkEntry" } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /papers/{exam_paper_id}/moderation/complete:
+    parameters:
+      - $ref: "#/components/parameters/ExamPaperId"
+    post:
+      tags: [marks]
+      summary: Complete moderation of a paper
+      description: "Approved direction L: the assigned moderator states that moderation of a paper in moderation is complete (FR-11). Needs the caller's moderation duty on the paper and not their own evaluation of it. Idempotent: a paper already completed is returned unchanged. After it the marks are no longer adjusted (moderateMarks answers 409 moderation_completed) and lockMarks may run; before it lockMarks answers 409 moderation_not_completed."
+      operationId: completeModeration
+      x-permission: examinations:marks:moderate-assigned
+      responses:
+        "200":
+          description: The paper, with moderation_completed_at and moderation_completed_by set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExamPaper" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
 
   /papers/{exam_paper_id}/lock:
     parameters:
@@ -907,7 +1004,7 @@ paths:
     post:
       tags: [marks]
       summary: Lock a paper's marks
-      description: Only after moderation; locked marks change only through result revision (FR-12).
+      description: Only after the moderator has completed moderation (409 moderation_not_completed before that); locked marks change only through result revision (FR-12).
       operationId: lockMarks
       x-permission: examinations:marks:lock
       responses:
@@ -916,6 +1013,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExamPaper" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -926,7 +1024,7 @@ paths:
     post:
       tags: [results]
       summary: Compute results
-      description: For course offerings whose papers are all locked; replaces only computed results (FR-13).
+      description: "For course offerings whose papers are all locked, while the cycle is in evaluation; replaces only computed results (FR-13). An offering that cannot be computed (papers not locked, a scheme component without a paper, results already approved, no grading band for a percentage) is listed under skipped with its reason. A cycle that is not in evaluation answers 409 cycle_not_in_evaluation, or cycle_results_published once its results are published."
       operationId: computeResults
       x-permission: examinations:result:compute
       requestBody:
@@ -939,29 +1037,32 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ResultActionSummary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
-  /exam-cycles/{exam_cycle_id}/results/approve:
+  /exam-cycles/{exam_cycle_id}/results/submit-for-approval:
     parameters:
       - $ref: "#/components/parameters/ExamCycleId"
     post:
       tags: [results]
-      summary: Approve computed results
-      description: "Department heads approve their department's course offerings; the controller any (FR-14). Scope: examinations:result:approve-department gives the caller's department; examinations:result:approve-all widens it to the organisation."
-      operationId: approveResults
-      x-permission: examinations:result:approve-department
+      summary: Submit computed results to the approval chain
+      description: "FR-14 (approved direction A: platform/workflow decides, this module does not). The computed results of the selected offerings (all when none are named) are sent in one workflow request, entity type examinations.result_set, chain examinations.results, and become pending_approval; the outcome comes back as workflow.request.approved (results become approved) or workflow.request.rejected (results become computed again). Results already submitted, approved or published are listed under skipped, so a retry submits nothing twice. When the organisation has no examinations.results chain, or it has no step, the answer is 409 approval_not_set_up (details.reason: unknown_chain, chain_has_no_steps or workflow_not_wired) and nothing changes; publishing stays blocked."
+      operationId: submitResultsForApproval
+      x-permission: examinations:result:submit
       requestBody:
-        required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/CourseOfferingSelection" }
       responses:
         "200":
-          description: Approval summary
+          description: Submission summary (approval_request_id is the workflow request, absent when nothing was submitted)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ResultActionSummary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -972,7 +1073,7 @@ paths:
     post:
       tags: [results]
       summary: Publish approved results
-      description: Publishes examinations.result.published per student (FR-15).
+      description: "Approved results become published (FR-15), with one examinations.result.published event per student listing what was published now. When every offering of the cycle has its papers locked and its results published, the cycle moves to results_published. Results already published are listed under skipped, so a retry publishes nothing twice; a named offering whose results are not approved answers 409 invalid_status_transition."
       operationId: publishResults
       x-permission: examinations:result:publish
       requestBody:
@@ -985,6 +1086,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ResultActionSummary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -992,7 +1095,7 @@ paths:
     get:
       tags: [results]
       summary: List results
-      description: "Scope: examinations:result:read-department gives the caller's department; examinations:result:read-all widens it to the organisation."
+      description: "Scope: examinations:result:read-all reads the organisation. examinations:result:read-department alone answers 403 until the caller's department is known (Q13)."
       operationId: listResults
       x-permission: examinations:result:read-department
       parameters:
@@ -1014,6 +1117,9 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/Result" } }
                   total: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /results/{result_id}/revise:
     parameters:
@@ -1021,7 +1127,7 @@ paths:
     post:
       tags: [results]
       summary: Revise a published result
-      description: Creates a new version, keeps the previous one, publishes examinations.result.revised (FR-17).
+      description: "Creates a new published version with the corrected final marks, keeps the previous one as superseded, and publishes examinations.result.revised (FR-17); grade and pass are recomputed. Only a published result is revised, otherwise 409 result_not_published. Allowed after the cycle's results are published and after it is closed."
       operationId: reviseResult
       x-permission: examinations:result:revise
       requestBody:
@@ -1036,6 +1142,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Result" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
@@ -1045,7 +1152,7 @@ paths:
     get:
       tags: [reports, widgets]
       summary: Hall-ticket counts per exam cycle
-      description: Used by widget examinations.hall-tickets-issued (Examination Staff dashboard).
+      description: "Used by widget examinations.hall-tickets-issued (Examination Staff dashboard). eligible_students counts students with an eligible paper; not_issued those of them with no issued or withheld ticket; revoked counts revoked tickets."
       operationId: getHallTicketReport
       x-permission: examinations:hall-ticket:read-all
       parameters:
@@ -1056,12 +1163,14 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HallTicketReport" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /reports/results-pending:
     get:
       tags: [reports, widgets]
       summary: Results pipeline status
-      description: Used by widget examinations.results-pending (Examination Staff dashboard).
+      description: "Used by widget examinations.results-pending (Examination Staff dashboard). Paper stages count papers (marks_entry, moderation), result stages count course offerings (awaiting_computation, awaiting_approval, awaiting_publication). awaiting_lock is not reported: a paper in moderation has no moderation-complete flag, so its papers are counted under moderation."
       operationId: getResultsPendingReport
       x-permission: examinations:report:read-all
       parameters:
@@ -1072,6 +1181,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ResultsPendingReport" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /reports/results-summary:
     get:
@@ -1080,7 +1191,9 @@ paths:
       description: |
         Department heads get their own department by default; report:read-all holders pass department_id
         or get the whole organisation. Used by widget examinations.results-summary (Department Admin dashboard).
-        Scope: examinations:report:read-department gives the caller's department; examinations:report:read-all widens it to the organisation.
+        Scope: examinations:report:read-all reads the organisation, narrowed by department_id (from the offering read model).
+        examinations:report:read-department alone gets no items until the caller's department is known (Q13), so the Department Admin widget answers 200. When no cycle has
+        published results the report has no cycle and no items.
       operationId: getResultsSummaryReport
       x-permission: examinations:report:read-department
       parameters:
@@ -1092,7 +1205,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ResultsSummaryReport" }
-        "403": { $ref: "#/components/responses/Forbidden" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   # ------------------------------------------------------------------- me
   /me/duties:
@@ -1114,12 +1228,13 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/ExamDuty" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /me/exam-schedule:
     get:
       tags: [widgets, sessions]
       summary: The caller's upcoming exam sessions (student)
-      description: Exams only (PRD Q6). Used by widget examinations.upcoming-assessments (Student dashboard).
+      description: "Exams only (PRD Q6). The scheduled sessions, not yet ended, of the papers the caller is a candidate for. Used by widget examinations.upcoming-assessments (Student dashboard)."
       operationId: getMyExamSchedule
       x-permission: examinations:session:read-own
       parameters:
@@ -1134,11 +1249,15 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/MyExamSessionItem" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /me/hall-tickets:
     get:
       tags: [hall-tickets]
       summary: The caller's hall tickets
+      description: The caller's own tickets, current and revoked; the student is the caller's user id.
       operationId: listMyHallTickets
       x-permission: examinations:hall-ticket:read-own
       parameters:
@@ -1153,12 +1272,14 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/HallTicket" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /me/results:
     get:
       tags: [results]
       summary: The caller's published results
-      description: Only published, current versions.
+      description: Only published, current versions of the caller's own results; the student is the caller's user id.
       operationId: listMyResults
       x-permission: examinations:result:read-own
       parameters:
@@ -1173,6 +1294,8 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/StudentCycleResult" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
 components:
   parameters:
@@ -1240,6 +1363,13 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
+    Unauthorized:
+      description: >-
+        The request carries no bearer token, or the token is invalid or expired. The body is the platform's
+        authentication error, `{"detail": "<reason>"}`, not ErrorResponse.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AuthenticationError" }
     Forbidden:
       description: Caller lacks the permission or scope for this resource
       content:
@@ -1262,6 +1392,12 @@ components:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   schemas:
+    AuthenticationError:
+      type: object
+      required: [detail]
+      properties:
+        detail: { type: string }
+
     ErrorResponse:
       type: object
       required: [code, message]
@@ -1309,7 +1445,8 @@ components:
       enum: [entered, moderated, locked]
     ResultStatus:
       type: string
-      enum: [computed, approved, published, superseded]
+      enum: [computed, department_approved, pending_approval, approved, published, superseded]
+      description: department_approved is legacy (the retired module-owned first stage); pending_approval is in platform/workflow
 
     # --- exam cycles
     ExamCycle:
@@ -1446,6 +1583,8 @@ components:
         exam_session_id: { type: [string, "null"], format: uuid, readOnly: true }
         candidate_count: { type: integer, readOnly: true }
         status: { $ref: "#/components/schemas/PaperStatus" }
+        moderation_completed_at: { type: [string, "null"], format: date-time, description: When the moderator completed moderation; null until then }
+        moderation_completed_by: { type: [string, "null"], format: uuid }
     CreateExamPapersRequest:
       type: object
       required: [exam_cycle_id, course_offering_id, component_codes]
@@ -1536,8 +1675,21 @@ components:
           type: array
           description: Eligibility inputs not yet available for this candidate (FR-7)
           items: { type: string, enum: [registration, student_status, attendance, dues] }
+        pending_reasons:
+          type: array
+          description: Why each pending input is unavailable (threshold not configured, no reading, status not received or needing review), so a reviewer knows what to configure or decide
+          items: { $ref: "#/components/schemas/PendingReason" }
         overridden_by: { type: [string, "null"], format: uuid }
         determined_at: { type: [string, "null"], format: date-time }
+    PendingReason:
+      type: object
+      required: [input, code, detail]
+      properties:
+        input: { type: string, enum: [registration, student_status, attendance, dues] }
+        code:
+          type: string
+          enum: [threshold_not_configured, no_attendance_reading, dues_source_not_connected, status_not_received, status_needs_review]
+        detail: { type: string }
     EligibilityRunResult:
       type: object
       required: [exam_cycle_id, candidates, eligible, ineligible, pending]
@@ -1675,8 +1827,20 @@ components:
         passed: { type: boolean }
         status: { $ref: "#/components/schemas/ResultStatus" }
         approved_by: { type: [string, "null"], format: uuid }
+        approval_request_id: { type: [string, "null"], format: uuid, description: The platform/workflow request the result was submitted in }
         published_at: { type: [string, "null"], format: date-time }
         revision_reason: { type: [string, "null"] }
+        exam_cycle_name: { type: string, description: The exam cycle's name (examination/session) }
+        marks_obtained: { type: number, description: "Final marks (marks plus moderation) of the components the student sat; absent components add nothing" }
+        maximum_marks: { type: number, description: Sum of the maximum marks of every component of the scheme }
+        percentage: { type: number, description: The weighted percentage, the same value as weighted_percent }
+        revision: { type: integer, minimum: 1, description: The version of the result, the same value as version }
+        absent_components: { type: array, items: { type: string }, description: Codes of the components the student did not sit }
+        outcome: { $ref: "#/components/schemas/ResultOutcome" }
+    ResultOutcome:
+      type: string
+      enum: [pass, fail, absent]
+      description: "absent when the student sat no component at all (stated outright, not read from a zero); otherwise pass or fail by the pass rule. What an absent result is graded is academic policy that is not defined here"
     StudentCycleResult:
       type: object
       required: [exam_cycle_id, results]
@@ -1699,6 +1863,7 @@ components:
         exam_cycle_id: { type: string, format: uuid }
         course_offerings: { type: integer }
         results: { type: integer }
+        approval_request_id: { type: string, format: uuid }
         skipped:
           type: array
           items:
@@ -1791,7 +1956,7 @@ components:
       type: object
       required: [exam_cycle_id, items]
       properties:
-        exam_cycle_id: { type: string, format: uuid }
+        exam_cycle_id: { type: [string, "null"], format: uuid, description: Null when no cycle has published results }
         department_id: { type: [string, "null"], format: uuid }
         items:
           type: array

@@ -133,9 +133,9 @@ Found while building the domain rules and tables. None is decided; each is isola
 | Whether a grading scheme or exam cycle `code` must be unique | No uniqueness rule: the contract declares no 409 for creating a cycle | Shivani |
 | What a cycle uses as grading scheme when the request names none and no default exists | `new_cycle` takes the scheme from the caller; the module does not choose one | Shivani |
 | The candidate table | **Implemented as a schema** (migration `ex_0005`, section 14): the table exists and nothing creates, reads or serves candidates | Shivani; Praveen reviews |
-| `registration_ref`, the registration event consumers and candidate creation | **No tables or code.** Pending Praveen's confirmation of the registration types and the candidate-creation rules (Q1), and the decision on recovering historical registration events | Praveen (Q1); Praveen or Faizan (recovery) |
+| `registration_ref`, the registration event consumers and candidate creation | **Built, on the owner's decisions D2 and D7 (issue #325), with Q1 still open:** the pairing of registration types and cycle types is this module's rule (section 16). The decision on recovering historical registration events is still open | Praveen (Q1); Praveen or Faizan (recovery) |
 | Eligibility determination and overrides | **No code.** Pending the status-to-eligibility mapping, the attendance threshold ownership and the missing-threshold rule; dues are deferred | Praveen; Akshata and Praveen; the dues provider is not identified |
-| Marks | **No table or code.** Planned as a separate PR after the candidate table is merged | Shivani |
+| Marks | **Implemented** (migration `ex_0006`, the five operations; the choices and gaps are in section 15) | Shivani; Praveen reviews |
 | Hall tickets and results | **No tables or code.** They depend on eligibility and, for results, on marks and the approval workflow | Shivani; Praveen; Faizan (approval payload) |
 | FR-5's rule that a student may not be a candidate in two overlapping sessions | Not implemented (needs candidates) | As above |
 | Department-scoped keys (`*-department`) | No department is read or assumed; `Actor` has no department | Faizan (Q13) |
@@ -274,6 +274,30 @@ is the context; this section does not replace it.
 | 11 | Candidate table schema | **Approved implementation decision**; the schema is **implemented** (migration `ex_0005`, schema only) | Column names follow the contract's `Candidate` schema: `eligibility_reasons` and `overridden_by`. `UNIQUE (organisation_id, exam_paper_id, student_id)` is added; it implements the PRD rule "One per (exam paper, student)" (section 5.6) within an organisation: `organisation_id` is part of the key, and nothing yet ties a candidate's organisation to its paper's organisation, so future candidate-creation logic must set the candidate's organisation from the paper. It is a schema decision, not a ruling on supplementary or backlog candidacy. `eligibility_reasons` is NOT NULL with no database default. `override_reason` is nullable and uses `String(500)`. `organisation_id` is NOT NULL on this table only, so the unique key cannot be bypassed by a NULL organisation. `student_id` carries the canonical `person_id` and keeps its contract name. `pending_inputs` is deferred to the eligibility workstream. No registration id or type is stored. Not implemented: registration consumers, candidate creation, `listCandidates`, eligibility and overrides; the Marks operations are a separate later change |
 | 12 | Supplementary and backlog behaviour behind that constraint | **Pending external confirmation** | Praveen confirms, before any candidate-creation logic is written, whether supplementary and backlog attempts are always papers of a separate cycle or can sit a regular cycle's paper, whether one candidacy per (paper, student) always holds, and whether a candidate records the registration that created it (Q1) |
 
+## 15. Choices and gaps of the marks operations
+
+`application/marks.py` and `domain/marks.py` serve `listMarks`, `enterMarks`, `submitMarks`, `moderateMarks` and `lockMarks` over
+`examinations_mark_entry` (migration `ex_0006`). They apply the rules of PRD FR-10 to FR-12 and the contract, and do not invent others.
+Where the sources are silent the code does the smallest literal thing and the point is listed here.
+
+| Point | What the code does | Needs |
+|---|---|---|
+| Where a paper's candidates come from | The rows of `examinations_candidate` with `eligibility_status = 'eligible'`. Nothing creates candidates yet, so a paper has none: the listing is empty, and submitting or locking such a paper is allowed (no eligible candidate lacks marks) | The registration and eligibility slice (Praveen: registration types, status mapping) |
+| How a paper reaches `marks_entry` | **Decided (D3, Shivani, issue #325): an explicit controller operation, `openMarksEntry` (`POST /papers/{id}/marks-entry`, key `examinations:paper:manage`), from `scheduled` only; a paper already in `marks_entry` is returned unchanged; a paper of a cycle with published results answers 409.** The PRD section 6 rule that a finished session moves its papers automatically is **not** built, by that decision. `updateExamPaper` still cannot change a status | A decision on the mechanism (a scheduler job as in timetable-attendance's FR-11, or another), which also needs an organisation time zone: Faizan (scheduler, time zone), Shivani |
+| Whether the generic paper `PATCH` can bypass the marks rules | It cannot: `UPDATE_PAPER_FIELDS` is the title and the duration, and only a draft paper is edited. A paper's status changes only through scheduling and cancelling a session, and now through submitting and locking marks, one step at a time (`plan_status_change`) | none |
+| Department scope | The `*-department` keys grant nothing on their own, because the caller's department is unknown (PRD Q13). The department head's role holds `marks:moderate-assigned`, so a head moderates a paper only with a `moderation` duty for it; the PRD's "department head for the department's papers" is not built | Q13: Faizan |
+| Scope by duty | `marks:read-assigned` reads a paper with a live (assigned or completed) evaluation or moderation duty; `marks:enter-assigned` enters and submits with an evaluation duty; `marks:moderate-assigned` moderates with a moderation duty. The `*-all` keys of read and enter need no duty. The controller's role holds no moderate key, so it moderates only through a duty. A caller without the scope gets 403, not an empty list | none |
+| What "after moderation" means for locking | There is no "moderation completed" flag in the schema or the contract. `lockMarks` needs the paper in `moderation` (reached by submitting) and complete marks; a paper can be locked without any adjustment having been applied | Praveen to confirm whether locking needs an applied moderation or a moderator's sign-off |
+| A candidate who stops being eligible after marks were entered | The listing and the completeness checks look at eligible candidates only; the existing mark entry is kept, never deleted | Praveen: how pending or ineligible candidates are handled beyond FR-10's "only eligible candidates can have marks" |
+| Moderation arithmetic | A delta is added to the original marks and replaces an earlier delta of the same candidate, it is not accumulated. A uniform delta applies to every eligible candidate with marks and skips absent ones; an adjustment for an absent or unmarked candidate is refused (422). The result must stay within 0 and `max_marks` or nothing is applied (422) | Praveen to confirm replace versus accumulate |
+| Ranges and precision | Marks below 0 or above `max_marks` are 422 (the contract's "marks out of range"). A value with more than two decimal places is refused (400), because the column holds two and nothing is rounded silently | none |
+| Entering the same marks again | An entry that changes nothing writes nothing: no new audit entry, no new `entered_at` | none |
+| Locked marks and assessment schemes (section 11 row) | Unchanged: `replaceAssessmentScheme` still passes `has_locked_marks=False`. Only a draft scheme can be replaced and a draft has no papers, so a locked paper cannot be reached through it today | A reviewer to confirm that no further guard is needed |
+| Events | The contract declares no marks event, so none is published; a change is audited (`mark_entry.entered`, `mark_entry.moderated`, `exam_paper.marks_submitted`, `exam_paper.marks_locked`) | If marks events are wanted, a contract change reviewed by Praveen |
+| The table | One row per candidate (`UNIQUE (candidate_id)`, a globally unique id, so no nullable `organisation_id` member as in the candidate table). The original marks are never changed; the final marks are computed. `marks_obtained` is NULL exactly when `absent`, held by the domain rather than a CHECK | none |
+| Concurrent requests | Two first-time entries for one candidate that race both insert; the second hits `UNIQUE (candidate_id)`, which is the retryable 409 `marks_conflict` (the first row is kept). Entering, submitting, moderating and locking take the paper row's lock (`SELECT ... FOR UPDATE`, PostgreSQL only; SQLite has no row locks, so the serialisation itself is not tested here), so a `submitMarks` that races an `enterMarks` waits for it. A user holding both an evaluation and a moderation duty on one paper can enter and moderate their own marks: neither is in the PRD or the contract | Praveen, if either needs a rule |
+| Cycle status | The marks operations look at the paper's status only, not the cycle's: the PRD ties neither to the other | Praveen, if a cycle status should gate them |
+
 ## 9. Evidence limits
 
 This record covers PR #183 (5 comments, 1 review, no inline comments), PRs #168, #175, #179, #216, #243 and
@@ -286,3 +310,133 @@ This record covers PR #183 (5 comments, 1 review, no inline comments), PRs #168,
 
 It does not claim to cover every team discussion. An item marked "open" means no record of an answer was
 found in the sources inspected, not that none was given.
+
+## 16. Candidates and eligibility (issue #325, decisions D2, D7 and D5)
+
+Built from the owner's decisions, not from a recorded answer of Praveen's Q1; the pairing below is this module's rule and is
+the first thing to correct if Q1 says otherwise (`domain/eligibility.py`, one function).
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Registration types (D2) | A `regular` registration makes a candidate in each paper of a cycle that is not `supplementary`; `supplementary` and `backlog` registrations make candidates in a `supplementary` cycle only. A registration type outside the three is refused by the consumer | Praveen (Q1) |
+| Withdrawn registration | Makes no candidate; an existing candidate becomes `ineligible` with `not_registered`, unless it was overridden or has marks | none |
+| Minimum attendance (D7) | The exam cycle's own `min_attendance_percent` (0 to 100, optional); at least that passes. No constant anywhere | none |
+| Student status | No source (Q2): always an unavailable input, so the candidate stays `pending`, with no reason, and `pending_inputs` names `student_status` | Praveen (Q2) |
+| Attendance | The cycle sets a minimum and no reading is fetched yet (timetable-attendance's `POST /reports/attendance-eligibility` is not called from here): unavailable, `pending` | Faizan (how a module calls another's API) |
+| Dues | With `check_dues` set and no call to fees-accounts `GET /dues` (its response shape is not confirmed by examinations): unavailable, `pending` | Gokula, Shivani |
+| Consequence | A run never produces `eligible` by itself today. Eligibility comes from a controller's `PATCH /candidates/{id}` override (a reason is mandatory, `manual_override` is recorded) until the sources are connected | the three rows above |
+| Overrides and marks | A run keeps overridden candidates and candidates that have marks; an override cannot make a candidate with marks ineligible (409 `candidate_has_marks`) | none |
+| Events | `candidate.eligibility-determined` once per student whose candidacy a run created or changed, naming the papers that changed; an override publishes one; an unchanged run publishes nothing | none |
+| `student_id` | The `person_id` of the registration event (the decision on #325); the schedule of a student (`/me/exam-schedule`) matches it against the caller's user id until a sign-in account maps to a person | Faizan |
+
+## 17. Results workflow (issue #325, decisions D4 and D5)
+
+**Superseded in part by section 22** (30 Nov 2026): approval now goes through `platform/workflow`; the rows below that name the module-owned
+approval stages (States, Department scope, the approval parts of Cycle status and Retries) describe the retired design. The computation, pass, grade-band,
+publication and revision rules below are unchanged. The state machine was this module's own (Q10: no `platform/workflow`). The rules below are settled here because the PRD does
+not state them; each is one function in `domain/results.py` and the first thing to correct if its owner says otherwise.
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| States (D4) | `computed`, then `department_approved` (key `result:approve-department`), then `approved` (key `result:approve-all`), then `published` (key `result:publish`); a revision makes a new `published` version and turns the previous one `superseded`. `ResultStatus` in the contract gained `department_approved`; `approveResults` is now the second stage and `approveResultsDepartment` the first | Praveen (is a two-stage approval what Q10 needs?) |
+| Department scope | The caller's department is unknown (Q13, D14), so `result:approve-department` and `result:read-department` alone grant nothing and answer 403. The organisation-wide keys do both stages, and the department stage is still recorded (who, when), so the second stage is a separate decision | Faizan (D14) |
+| Cycle status | Compute, both approvals and publish need the cycle in `evaluation` (409 `cycle_not_in_evaluation`); once published, 409 `cycle_results_published`. Publishing again after the cycle moved is not a conflict, it finds nothing left. Revision is allowed at any cycle status | none |
+| Weighted percentage | Sum of `weightage_percent * final_marks / max_marks` over the scheme's components, rounded to two places, half up. `final_marks` is the marks plus the moderation delta. An absent component adds nothing | Praveen |
+| Pass | The percentage reaches the scheme's `pass_percent`, every component with `pass_marks` reaches it (an absent one fails it), and the grading band is a pass band | Praveen |
+| Grade band | The band whose range holds the percentage; where ranges touch (0 to 40 and 40 to 50) the higher minimum wins. A percentage no band holds skips the offering (`no_grading_band`), it is never guessed | Praveen (grading-band coverage, section 3) |
+| Offerings that cannot be computed | Skipped with a reason, nothing written: `papers_not_locked`, `components_without_paper` (a component of the scheme with no paper in the cycle, so the percentage would not cover the whole scheme), `results_already_approved`, `no_grading_band`, `no_papers_in_cycle` | Praveen (are there components assessed outside the cycle?) |
+| Which students | Those with an `eligible` candidacy for every paper of the offering and a mark entry for each. Others get no result | none |
+| Recompute | Replaces `computed` results in place (the same row), and turns the computed result of a student who no longer qualifies `superseded`; nothing is deleted | none |
+| Retries | A result already past the stage is reported under `skipped` (`already_<state>`) and changes nothing, so no result is advanced, audited or published twice. A named offering whose results have not reached the stage is a 409 `invalid_status_transition` | none |
+| Publication | One `result.published` per student, listing the courses published now; `grade_point_average` is weighted by the offering's credits (the offering read model) over all the student's published results in the cycle, and null when a credit is unknown. When every offering with papers in the cycle has all its papers locked and its results published, the cycle moves to `results_published` (audited) | none |
+| Revision | A published result, a mandatory reason (500 characters), corrected `final_marks` for at least one component (the others keep their value, a corrected one is no longer absent); grade and pass are recomputed; the new version is `published`, keeps the approval and publication facts, and `result.revised` carries the previous and new values. Only `published` is revised (409 `result_not_published`) | none |
+| Student reads | `GET /me/results` returns published, current versions of the caller's own results, grouped by cycle; the student is the caller's user id (as `/me/exam-schedule`) | Faizan (account to person) |
+
+Not built here and not invented: `GET /reports/results-pending`, `GET /reports/results-summary` and their widgets, and the
+rule that a department head sees only their department.
+
+## 18. Hall tickets (issue #325, FR-8)
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Who gets a ticket | A student with at least one `eligible` candidacy in the cycle, listing only the eligible papers. Students with only `pending` candidacies are counted under `skipped_pending`; the others under `skipped_no_eligible_paper` | none |
+| One current ticket | At most one issued or withheld ticket per student and cycle (a partial unique index); a revoked ticket is kept and final, and issuing again makes a new row. The locked cycle row serialises issuing, withholding and revoking | none |
+| Repeats | An issued ticket whose papers still match is left alone (a repeat issues and announces nothing); changed eligible papers update the ticket and announce it again; a withheld ticket is issued again. A repeated withhold or revoke returns the ticket unchanged and audits nothing; a revoked ticket cannot be withheld (409 `invalid_status_transition`) | none |
+| Cycle status | No change once the cycle is `results_published` or `closed` (409 `cycle_results_published`). Earlier statuses are not restricted, because the PRD gives none | Praveen |
+| Withholding | A manual decision with a mandatory reason (500 characters). **Nothing decides it from dues**: `GET /dues` of fees-accounts (query `person_id`, optional `source_module` and `source_reference`; answers `balance`, `overdue` and the invoices) exists, but how one module calls another's API from `packages/sdk` is not decided, so examinations does not call it. Eligibility's dues input stays unavailable for the same reason (section 16) | Faizan (cross-module calls), Gokula (dues) |
+| The ticket file | `platform/documents` is the file store (PRD section 3), and its client is not in `packages/sdk` yet. `document_id` stays null and the `hall-ticket.issued` event omits it: `events.yaml` now declares `document_id` as `uuid?`, with a note. This loosens a contract nothing consumes yet (no module consumes the hall-ticket events), and goes back to required once the file is stored | Faizan (SDK documents client, the event contract) |
+| Student reads | `GET /me/hall-tickets` returns the caller's own tickets, current and revoked, matched on the caller's user id; `GET /me/exam-schedule` shows the status of the ticket that lists each paper (a current ticket wins over a revoked one) | Faizan (account to person) |
+| Report | `GET /reports/hall-tickets`: per cycle (by default scheduled or in progress), eligible students, issued, withheld, revoked tickets, and eligible students with no issued or withheld ticket (`not_issued`), with the withheld reasons counted | none |
+
+## 19. Result reports and the results-summary widget (issue #325, FR-16)
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| results-pending stages | Per cycle (by default those in `evaluation`): `marks_entry` and `moderation` count papers; `awaiting_computation` (every paper locked, no result yet), `awaiting_approval` (results computed or department-approved) and `awaiting_publication` (results approved) count course offerings. A stage with nothing in it is left out | none |
+| `awaiting_lock` is not reported | A paper in `moderation` has no "moderation complete" flag (`domain/marks.py`), so "moderation" and "awaiting lock" cannot be told apart and none is invented: those papers are counted under `moderation`. The contract lists the stage and the widget shows it as "none" | Praveen (what completes moderation) |
+| `oldest_since` | The time the oldest item reached its stage, from the audit trail (marks entry opened, marks submitted, marks locked) and the results' own creation and approval times; null for a paper that was put in its status without an audit entry | none |
+| results-summary | Per course offering with published results in the cycle (by default the latest cycle that has any): candidates, passed, pass rate, average percentage and grade distribution, from the current published versions only; narrowed by `department_id` through the offering read model (an offering without a department is not matched) | none |
+| Department head | The key is `report:read-department`, and the caller's department is unknown (Q13). The report answers 200 with no items for it, as the duty list does, rather than a 403: the Department Admin dashboard needs the widget's endpoint to answer 200 (`tests/e2e/dashboards/widgets.ts`). The widget therefore says "No published results yet." to a department head until Q13 is decided, which is wrong in wording; the owner of the dashboard may prefer a "department not known" message | Faizan (Q13), Himanshu (widget wording) |
+| No results yet | `exam_cycle_id` is null (the contract's field is now nullable) and `items` empty, not an error | none |
+
+## 20. Student identity and the authentication contract (issue #325; approved directions C and F, 30 Nov 2026)
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Account to person | The module consumes `student-information.person.account-linked` into `examinations_person_account` (migration `ex_0010`), as timetable-attendance and lms do (#607, #608). `GET /me/exam-schedule`, `/me/results` and `/me/hall-tickets` look the caller's rows up under the person the account is linked to (`registration_ref.person_id`, the id candidates, results and tickets are kept under) | none |
+| Fallback | While no link is known the caller's own user id is searched as well, so data keyed on it still reaches its owner (the e2e seeds and any record made before the link). The ids searched are only ever the caller's own: a student reads another student's rows only if the link says the account is that student, and the link comes from student-information | none |
+| Ordering | One row per person, replaced only by an event that occurred at or after the one that set it; an unlink clears the user id; when two persons claim one account the later link wins; a repeat of the same envelope id does nothing. The user id is searched in the caller's organisation only | none |
+| Republish | Links made before the event existed arrive through student-information's `POST /account-links/republish`, run once per organisation after deploy. Until then a real student sees no rows (they see their own user-id rows only). **This is an operations step, not code** | Faizan (run it after deploy) |
+| `events.yaml` | `examinations` is added to the `consumers` of `person.account-linked` in student-information's contract (a one-word change to another module's file, needed so the contract names its consumers) | Praveen / student-information owner |
+| 401 | Every one of the 53 operations declares `401` (`components/responses/Unauthorized`). The body is the platform's `{"detail": "<reason>"}` (`AuthenticationError`), **not** `ErrorResponse`, because that is what `api/deps.py` answers; `test_every_operation_declares_401_and_answers_it` calls all 53 with no token, a non-bearer header and a bad token and checks the status and body. The 403 for a signed-in caller without the permission is unchanged, and the contract still declares it on a subset only (known gap, `test_the_contract_gaps_this_batch_records`) | none |
+
+## 21. Eligibility inputs: student status and attendance configuration (issue #325; approved direction J, 30 Nov 2026)
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Student status source | The module consumes `student-information.person.created` and `.person.status-changed` into `examinations_person_status` (migration `ex_0011`), keeping the status as received, replaced only by an event that occurred at or after the one that set it. No status received yet means no value | none |
+| Status mapping | `active` passes. `suspended` and `withdrawn` fail (reason `student_status`, the candidate is `ineligible`). **Every other status goes to manual review** (the candidate stays `pending`): `pending`, `graduated`, `alumnus`, a status student-information adds later, and none received. The mapping is exact and small on purpose: a status is passed or failed only where the direction names it. Whether `graduated` or `alumnus` students may sit a supplementary paper is **not decided here** | Praveen (the status to eligibility mapping, Q2) |
+| Attendance threshold | The cycle's `min_attendance_percent` (D7). A cycle with **no** minimum is now *pending configuration* (`attendance` unavailable), where before it counted as "not required". A configured minimum with no attendance reading is also unavailable. The module never passes or fails a student for want of a threshold | Akshata, Praveen (Q5: who owns an organisation-wide or per-programme default; the 13 Nov precedence Course > Programme > Cycle > Org is not built, only the cycle level exists) |
+| Attendance reading | Not wired: timetable-attendance's `POST /reports/attendance-eligibility` exists, but how a module calls another is not available to examinations (no hook beyond `eos_core.workflow`, `packages/sdk` is empty). So attendance stays unavailable and **no candidate becomes `eligible` automatically**: only a controller override makes one eligible, and a run never overrides it | Faizan (cross-module call mechanism) |
+| Dues | Unavailable when the cycle checks dues (`check_dues`): a manual review, never an automatic withhold. Nothing is fabricated | Faizan, Gokula (Q4) |
+| Why pending | `Candidate.pending_reasons` (new, additive) says for each unavailable input why: `threshold_not_configured`, `no_attendance_reading`, `dues_source_not_connected`, `status_not_received`, `status_needs_review` | none |
+| Registration types | Unchanged and explicit (D2, `domain/eligibility.py`): `regular` makes a candidate in a cycle that is not `supplementary`; `supplementary` and `backlog` only in a `supplementary` cycle. Nothing else is inferred | Praveen (Q1, confirmation of the pairing) |
+| Backfill | Statuses of people created before the consumer existed arrive only if student-information republishes them (it has a republish for account links, not for person statuses). Until then such a student has no status and is a manual review, which is the safe outcome | Praveen (a person republish) |
+
+## 22. Results approval through platform/workflow (issue #325; approved direction A, 30 Nov 2026; Q10 confirmed by Himanshu and Faizan)
+
+This replaces the module-owned approval stages of section 17 (D4). There is no competing approval mechanism in the module.
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Submit | `POST /exam-cycles/{id}/results/submit-for-approval` (`submitResultsForApproval`, key `result:submit`) sends the `computed` results of the selected offerings (all when none are named) in **one** workflow request through `eos_core.workflow.submit`: chain `examinations.results`, entity type `examinations.result_set`, entity id a new id for the set, `client_token` the same id, requester the caller. The results become `pending_approval` and carry the set id and the request id (`approval_request_id` on `Result`) | none |
+| Who approves | The chain's steps and approvers (for example a department head, then the organisation) are the organisation's configuration in workflow. This module checks no department and holds no approval key, so **Q13 no longer blocks approval**: it still blocks the department-scoped reads. `result:approve-department` and `result:approve-all` are removed from `permissions.yaml` | Faizan (the department-admin role in workflow chains) |
+| Outcome | The module consumes `workflow.request.approved` and `.rejected`. Only `entity_type = examinations.result_set` is ours; other modules' requests are ignored. Approved: the results still `pending_approval` **in that request** become `approved` with `approved_by` the approver and `approved_at` the event time. Rejected: they return to `computed` (the set and request ids are cleared so they can be recomputed or submitted again); the comments are kept in the audit trail (`exam_result.approval_rejected`, `reason`) | none |
+| Safe redelivery | An outcome that finds nothing pending in its request (a redelivery under another envelope id, a late outcome of an older request, another organisation's request) changes nothing and reports `ignored`. Nothing is approved twice and the audit trail has one entry per change | none |
+| Approval not set up | With no `examinations.results` chain (or a chain with no step), or workflow not wired in the process, the submission answers **409 `approval_not_set_up`** with `details.reason` (`unknown_chain`, `chain_has_no_steps`, `workflow_not_wired`), the chain code and a message starting "Approval not set up". Nothing changes, the results stay `computed` and **publication stays blocked** (nothing is `approved`). An invalid request refused by workflow is not reported as a missing chain | Faizan (creating the chain per organisation) |
+| Publication | Unchanged (`result:publish`): only `approved` results publish. A named offering whose results are not approved answers 409 `invalid_status_transition` | none |
+| Recompute | `pending_approval` results are not recomputed (`results_already_approved`) until a rejection returns them | none |
+| Existing data | **No row is rewritten.** `approved` and `published` rows keep their status, approver and audit trail. A `department_approved` row (a partial approval of the retired flow) keeps who approved it and when, and can be submitted to workflow like a `computed` one. The migration (`ex_0012`) only adds two nullable columns and an index | none |
+| Reports | The results-pending report counts `pending_approval` under `awaiting_approval`, as before | none |
+| Downgrade | Downgrading `ex_0012` drops the two columns; a row left `pending_approval` would need to be returned to `computed` first (its request lives in workflow) | none |
+| Not decided here | A revision of a published result is still done by the key `result:revise` without a workflow request (not asked for). Whether a revision should also be approved is open | Praveen, Himanshu |
+| Operations | Each organisation needs the chain `examinations.results` created in workflow before results can be submitted; until then the module says "Approval not set up". `apps/backend` wires the workflow hook only in the API process; the relay delivers the outcome events | Faizan |
+
+## 24. Absent, moderation completed and the standard result fields (issue #325; approved directions L and M, 30 Nov 2026)
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Absence | A mark entry has always carried an explicit `absent` flag (not a zero mark). A result now says it outright: `absent_components` lists the components not sat, and `outcome` is `absent` only when **no** component was sat, otherwise `pass` or `fail` by the existing pass rule. A zero mark that was sat is a `fail`, never an absence | none |
+| **Not decided: how an absent result is graded** | Nothing about grading changed: a student absent in every component still gets the percentage (0), grade and grade point the existing rules give. Whether that should instead be an `AB`/no-grade result, whether it counts towards the GPA, and whether it can be a pass are academic policy the PRD does not give. Reported as `outcome: absent` so a reader is never misled; the rule is the first thing to change if its owner decides | Praveen |
+| Moderation completed | `POST /papers/{id}/moderation/complete` (`completeModeration`): the assigned moderator (the `moderateMarks` duty and permission, never the paper's evaluator, D5) states moderation of a paper in `moderation` is complete. Recorded as `moderation_completed_at` and `moderation_completed_by` on the paper (migration `ex_0013`, nullable, no row changed) and audited once; idempotent | none |
+| Lock needs it | `lockMarks` answers 409 `moderation_not_completed` until completion; after completion `moderateMarks` answers 409 `moderation_completed` (the marks are final for moderation). Locked marks change only through result revision, as before. Results can therefore only be computed from papers whose moderation was completed explicitly, which is how approval and publication depend on it (they need computed results, which need locked papers) | none |
+| Existing papers | A paper already in `moderation` when this ships has no completion and must be completed before it can be locked; a paper already `locked` is untouched. **There is no "reopen moderation"**: a completion mistaken cannot be undone except through result revision after locking. Whether a controller may reopen is open | Praveen |
+| Report | `results-pending`: a paper in `moderation` with no completion is `moderation`; once completed it is `awaiting_lock` (the stage the contract already listed and the widget already shows as "Awaiting lock", which was always "none" before) | none |
+| Standard fields | Every result body (`GET /results`, `GET /me/results`, a revision) carries `marks_obtained` (final marks of the components sat), `maximum_marks` (all components), `percentage` (= `weighted_percent`), `grade`, `passed` and the new `outcome`, `status`, `exam_cycle_id` and `exam_cycle_name`, `revision` (= `version`) and `published_at`, all from one function (`domain/results.py: standard_fields`), so APIs cannot drift apart. The results-summary report and widget are a separate aggregate and are unchanged | none |
+| History | Revisions keep every earlier version as `superseded` with its audit trail; nothing here rewrites a result | none |
+## 23. Session facts for the schedule widget (issue #325)
+
+| Rule | What the code does | Open with |
+|---|---|---|
+| Course facts | A session's papers carry `course_code` and `course_title` from the offering read model, as papers do; a paper whose offering has no row omits them (nothing is made up). `department_id` is not part of a session's paper | none |
+| `candidate_count` | The distinct students who are candidates of the session's papers and **not** `ineligible` (a `pending` candidate may still sit). Previously always 0. Whether a withheld hall ticket should reduce it is not decided | Praveen |

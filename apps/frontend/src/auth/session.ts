@@ -18,6 +18,12 @@ export interface Organisation {
   slug: string;
   academy_type: string;
   status: string;
+  /** The Terms of Service / Privacy Notice version the organisation accepted (null before versions were kept). */
+  terms_version?: string | null;
+  /** The version in force now (tenancy's EOS_TERMS_VERSION). */
+  terms_version_current?: string;
+  /** False when the organisation must accept terms_version_current (DPDP D17); missing from older APIs. */
+  terms_current?: boolean;
 }
 
 export interface ServerEntitlement {

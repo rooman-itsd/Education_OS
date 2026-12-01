@@ -69,6 +69,24 @@ export interface ResultsPendingReport {
   }[];
 }
 
+/** components.schemas.ResultsSummaryReport (GET /reports/results-summary) */
+export interface ResultsSummaryReport {
+  /** Null when no cycle has published results. */
+  exam_cycle_id: string | null;
+  department_id?: string | null;
+  items: {
+    course_offering_id: string;
+    course_code?: string;
+    course_title?: string;
+    candidates: number;
+    passed: number;
+    /** 0 to 100. */
+    pass_rate: number;
+    average_percent?: number;
+    grade_distribution: { grade: string; count: number }[];
+  }[];
+}
+
 export type DutyType = "invigilation" | "evaluation" | "moderation";
 export type DutyStatus = "assigned" | "cancelled" | "completed";
 
@@ -89,6 +107,30 @@ export interface ExamDuty {
   starts_at?: string | null;
   ends_at?: string | null;
   venue_label?: string | null;
+}
+
+export type EligibilityStatus = "pending" | "eligible" | "ineligible";
+
+/** components.schemas.MyExamSessionItem. `course_code`, `course_title` and `component_code` are read-only and may be absent;
+ *  `hall_ticket_status` is null until hall tickets are issued. */
+export interface MyExamSessionItem {
+  exam_session_id: string;
+  exam_cycle_id: string;
+  starts_at: string;
+  ends_at: string;
+  venue_label?: string | null;
+  exam_paper_id: string;
+  course_offering_id: string;
+  course_code?: string;
+  course_title?: string;
+  component_code?: string;
+  eligibility_status: EligibilityStatus;
+  hall_ticket_status?: string | null;
+}
+
+/** GET /me/exam-schedule: the caller's upcoming exam sessions ordered by start time. */
+export interface MyExamSchedule {
+  items: MyExamSessionItem[];
 }
 
 /** GET /me/duties: the caller's duties ordered by time. */

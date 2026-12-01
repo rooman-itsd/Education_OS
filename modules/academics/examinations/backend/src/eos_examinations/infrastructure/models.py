@@ -5,8 +5,8 @@ no foreign key leaves this module. academic_period_id, course_offering_id, cours
 
 This is the foundation: the configuration side of the PRD's data model (cycles, grading and assessment schemes, papers,
 sessions, duties, the offering read model and the audit entry), and the `candidate` table (schema only: nothing writes
-or reads it yet). Not here, because they depend on decisions that are not taken (docs/reviewer-decisions.md):
-`hall_ticket`, `mark_entry`, `result` (they depend on eligibility) and `registration_ref`. `student_id` carries the
+or reads it yet) and the `mark_entry` table. Not here, because they depend on decisions that are not taken
+(docs/reviewer-decisions.md): none. `student_id` carries the
 canonical `person_id` (decided on issue #325)."""
 
 from __future__ import annotations
@@ -167,6 +167,9 @@ class ExamPaperRow(Base, TenantMixin, TimestampMixin):
     duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     title: Mapped[str | None] = mapped_column(String(200), nullable=True)  # ex_0002; set by updateExamPaper
     status: Mapped[str] = mapped_column(String(20))
+    # Set by `completeModeration` (ex_0013): the paper in `moderation` is locked only after it. None until then.
+    moderation_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    moderation_completed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
 
 class ExamSessionRow(Base, TenantMixin, TimestampMixin):
@@ -277,6 +280,31 @@ class CandidateRow(Base, TenantMixin, TimestampMixin):
     determined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class MarkEntryRow(Base, TenantMixin, TimestampMixin):
+    """One candidate's marks for their paper (PRD FR-10 to FR-12): entered by an evaluator, adjusted by a moderator, then
+    locked. The paper is the candidate's (`candidate.exam_paper_id`), so it is not repeated here.
+
+    One row per candidate: the key is the candidate id alone, a globally unique id, so it carries no nullable
+    `organisation_id` member (the candidate table's reason for NOT NULL). `marks_obtained` is NULL when `absent`;
+    the original marks are never changed by moderation, which only sets `moderation_delta` (the adjustment to the
+    original, replaced by a later moderation, not added to it), `moderation_reason` and `moderated_by`. The final marks
+    are `marks_obtained + moderation_delta`, computed, not stored. Rows are never hard-deleted."""
+
+    __tablename__ = f"{PREFIX}mark_entry"
+    __table_args__ = (UniqueConstraint("candidate_id", name="uq_examinations_mark_entry_candidate"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    candidate_id: Mapped[str] = mapped_column(String(36), ForeignKey(f"{PREFIX}candidate.id"))
+    marks_obtained: Mapped[Decimal | None] = mapped_column(MARKS, nullable=True)
+    absent: Mapped[bool] = mapped_column(Boolean, default=False)
+    entered_by: Mapped[str] = mapped_column(String(36))
+    entered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    moderation_delta: Mapped[Decimal | None] = mapped_column(MARKS, nullable=True)
+    moderation_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    moderated_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    status: Mapped[str] = mapped_column(String(20))
+
+
 class OfferingRef(Base, TenantMixin, TimestampMixin):
     """Read model of an academic-management course offering (PRD section 9), for the papers of an offering and the
     reports that group by department. Written by the `offering.created` and `offering.status-changed` consumers
@@ -302,6 +330,143 @@ class OfferingRef(Base, TenantMixin, TimestampMixin):
     department_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     status: Mapped[str | None] = mapped_column(String(20), nullable=True)
     status_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PersonAccount(Base, TenantMixin, TimestampMixin):
+    """Which student-information person a sign-in account is (`student-information.person.account-linked`). A student's
+    own reads (`/me/exam-schedule`, `/me/results`, `/me/hall-tickets`) name the caller by identity user id, while candidates,
+    results and tickets are kept under the person id; this row maps one to the other. One row per person; `identity_user_id`
+    is null once the link is cleared. `linked_as_of` is the envelope time of the event that set the row, so an older event
+    never replaces it."""
+
+    __tablename__ = f"{PREFIX}person_account"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "person_id", name="uq_examinations_person_account"),
+        Index("ix_examinations_person_account_user", "organisation_id", "identity_user_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    person_id: Mapped[str] = mapped_column(String(36))
+    identity_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    linked_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PersonStatus(Base, TenantMixin, TimestampMixin):
+    """A student-information person's status (`person.created` and `person.status-changed`), the source of the
+    eligibility input "student status" (FR-7). Kept as received: the module maps it to an outcome in domain/eligibility.py and
+    never decides what a status means for the person. One row per person; `status_as_of` is the envelope time of the event that
+    set it, so an older event never replaces a newer one."""
+
+    __tablename__ = f"{PREFIX}person_status"
+    __table_args__ = (UniqueConstraint("organisation_id", "person_id", name="uq_examinations_person_status"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    person_id: Mapped[str] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(String(40))
+    status_as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RegistrationRef(Base, TenantMixin, TimestampMixin):
+    """Read model of an enrolment-registration course registration (PRD section 9), the source of who may become a
+    candidate. Written by the `course-registration.confirmed` and `.withdrawn` consumers (application/consumers.py).
+
+    Events are delivered unordered, so a withdrawal can arrive before the confirmation: the row then exists with
+    `status = withdrawn` and no `academic_period_id` or `registration_type`, which the confirmation fills in without
+    undoing the withdrawal (a registration is withdrawn for good, as in academic-management's roster). A row is *known*
+    for a cycle only once `academic_period_id` and `registration_type` are set. `person_id` is the canonical student id."""
+
+    __tablename__ = f"{PREFIX}registration_ref"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "registration_id", name="uq_examinations_registration_ref"),
+        Index("ix_examinations_registration_ref_offering", "organisation_id", "course_offering_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    registration_id: Mapped[str] = mapped_column(String(36))
+    person_id: Mapped[str] = mapped_column(String(36))
+    course_offering_id: Mapped[str] = mapped_column(String(36))
+    academic_period_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    registration_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    status: Mapped[str] = mapped_column(String(20))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ResultRow(Base, TenantMixin, TimestampMixin):
+    """One student's result in one course offering and exam cycle, one row per version (PRD FR-13 to FR-17). A revision adds
+    a row with the next `version` and turns the previous one `superseded`; no row is deleted. `components` holds the
+    contract's ComponentScore list as computed. `student_id` carries the canonical `person_id`. Status runs
+    computed, pending_approval (in platform/workflow), approved, published, or superseded (`department_approved` is
+    legacy, from the retired module-owned approval)."""
+
+    __tablename__ = f"{PREFIX}result"
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id",
+            "exam_cycle_id",
+            "student_id",
+            "course_offering_id",
+            "version",
+            name="uq_examinations_result_version",
+        ),
+        Index("ix_examinations_result_cycle", "organisation_id", "exam_cycle_id", "status"),
+        Index("ix_examinations_result_student", "organisation_id", "student_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    exam_cycle_id: Mapped[str] = mapped_column(String(36), ForeignKey(f"{PREFIX}exam_cycle.id"))
+    student_id: Mapped[str] = mapped_column(String(36))
+    course_offering_id: Mapped[str] = mapped_column(String(36))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    components: Mapped[list] = mapped_column(JSON(none_as_null=True), nullable=False)
+    weighted_percent: Mapped[Decimal] = mapped_column(PERCENT)
+    grade: Mapped[str] = mapped_column(String(20))
+    grade_point: Mapped[Decimal] = mapped_column(POINTS)
+    passed: Mapped[bool] = mapped_column(Boolean)
+    status: Mapped[str] = mapped_column(String(20))
+    computed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # The platform/workflow request the result was submitted in (its `examinations.result_set` id and the request id).
+    approval_set_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    approval_request_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    department_approved_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    department_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revision_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    revised_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+
+class HallTicketRow(Base, TenantMixin, TimestampMixin):
+    """One student's hall ticket for one exam cycle (PRD FR-8). `exam_paper_ids` lists the papers the student is eligible for
+    when it was issued. At most one ticket per student and cycle is current (issued or withheld): a partial unique index
+    enforces it, and a revoked ticket is kept, so issuing again makes a new row. `document_id` is the platform/documents file
+    of the ticket, null until that client exists in packages/sdk. `student_id` carries the canonical `person_id`."""
+
+    __tablename__ = f"{PREFIX}hall_ticket"
+    __table_args__ = (
+        Index(
+            "uq_examinations_hall_ticket_current",
+            "organisation_id",
+            "exam_cycle_id",
+            "student_id",
+            unique=True,
+            postgresql_where=text("status in ('issued', 'withheld')"),
+            sqlite_where=text("status in ('issued', 'withheld')"),
+        ),
+        Index("ix_examinations_hall_ticket_student", "organisation_id", "student_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    exam_cycle_id: Mapped[str] = mapped_column(String(36), ForeignKey(f"{PREFIX}exam_cycle.id"), index=True)
+    student_id: Mapped[str] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(String(20))
+    exam_paper_ids: Mapped[list] = mapped_column(JSON(none_as_null=True), nullable=False)
+    document_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    issued_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
 
 class ProcessedEvent(Base, TenantMixin, TimestampMixin):
@@ -353,7 +518,13 @@ TABLES = [
         ExamSessionPaperRow,
         ExamDutyRow,
         CandidateRow,
+        MarkEntryRow,
         OfferingRef,
+        RegistrationRef,
+        ResultRow,
+        HallTicketRow,
+        PersonAccount,
+        PersonStatus,
         ProcessedEvent,
         AuditEntry,
     )

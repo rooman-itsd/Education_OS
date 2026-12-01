@@ -22,6 +22,10 @@ per-widget checklist: the "Dashboard Assignment Plan" doc.
 | 9 | Governance & support | Madhumita (@madhumitha-rooman) | Tejaswini | `modules/governance/*`, `modules/support/*` | 11 |
 | 10 | Apps, infra & QA | Srujan (@srujanrooman) | Faizan, Himanshu | `apps/*` (web incl. admin screens, api, mobile), `infra/*`, `packages/testing`, CI | 0 |
 
+**Lead's code-owner access, delegated (30 Nov 2026).** Shivani (@shivanisinghrooman-09) is a code owner on every path in
+`.github/CODEOWNERS` that names Faizan, so she can approve any pull request he can, including those opened from his
+account. The tables below still name each path's owner and backup; this adds her wherever Faizan appears.
+
 Institution profiles (`platform/identity/config/profiles/`) and dashboard layouts belong to the Architecture & platform lead.
 A specialized suite for a new field gets its own owner row when the field has a customer.
 

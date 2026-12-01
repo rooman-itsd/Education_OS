@@ -114,3 +114,54 @@ def test_billing_expire_trials_runs_end_to_end_with_the_installed_modules():
         assert db.scalar(select(Subscription.status).where(Subscription.organisation_id == org)) == "read_only"
         run = db.scalar(select(Run).where(Run.schedule_id == schedule_id).order_by(Run.started_at.desc()))
         assert run.status == "succeeded" and "trial(s) expired" in run.detail
+
+
+def test_timetable_attendance_defaults_run_end_to_end_with_the_installed_modules(client):
+    """No stand-ins (approved direction H): the default schedules the scheduler seeds for an organisation from the jobs
+    timetable-attendance declares, fired by the real tick, handed over by the real relay to timetable-attendance's own
+    handlers, and the runs closed by their reports. Without a time zone the class-generation run is closed as *failed*, saying
+    so; once the administrator sets one it succeeds. This proves the path in the host's code; whether a deployment's scheduler
+    and relay processes are running is a deployment fact this test cannot show."""
+    from eos_event_bus.application.consumers import discover as discover_consumers
+    from eos_scheduler.application.jobs import discover as discover_jobs
+    from eos_testing import register_and_login
+    from eos_testing.tenancy import auth
+
+    close, generate = "timetable-attendance.close-expired-sessions", "timetable-attendance.generate-classes"
+    o = register_and_login(client, slug=f"sch-{uuid.uuid4().hex[:8]}")
+    org = o["org"]["id"]
+    now = datetime.now(UTC)
+    jobs = discover_jobs()
+    assert (
+        {close, generate} <= set(jobs)
+        and jobs[close].default_cron == "*/5 * * * *"
+        and jobs[generate].default_cron == "*/15 * * * *"
+    )
+    ticker = Ticker(jobs, SchedulerConfig(), clock=lambda: now)
+    assert ticker.seed_organisation_defaults([org]) == 2 and ticker.seed_organisation_defaults([org]) == 0
+
+    seen: set[str] = (
+        set()
+    )  # the ticker's clock is frozen, so runs share a timestamp: tell rounds apart by run id, not by order
+
+    def fire_and_collect() -> dict[str, Run]:
+        with platform_scope(), SessionLocal() as db:
+            for s in db.scalars(select(Schedule).where(Schedule.organisation_id == org)):
+                s.next_run_at = now - timedelta(seconds=1)
+            db.commit()
+        assert ticker.tick().fired >= 2
+        _relay_until_quiet(Relay(InProcessTransport(discover_consumers()), EventBusConfig()))
+        with platform_scope(), SessionLocal() as db:
+            runs = [r for r in db.scalars(select(Run).where(Run.organisation_id == org)).all() if r.id not in seen]
+            seen.update(r.id for r in runs)
+            assert len({r.job for r in runs}) == len(runs), "each job ran once in this round"
+            return {r.job: r for r in runs}  # the runs of this round only
+
+    first = fire_and_collect()
+    assert first[close].status == "succeeded", first[close].detail  # nothing is open: closes zero sessions, and says so
+    assert first[generate].status == "failed" and "time zone" in first[generate].detail
+    set_zone = client.patch("/api/v1/tenancy/organisation", json={"timezone": "Asia/Kolkata"}, headers=auth(o["token"]))
+    assert set_zone.status_code == 200, set_zone.text
+    second = fire_and_collect()
+    assert second[generate].status == "succeeded", second[generate].detail
+    assert "class(es) generated" in second[generate].detail

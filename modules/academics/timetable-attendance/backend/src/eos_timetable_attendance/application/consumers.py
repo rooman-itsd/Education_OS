@@ -12,12 +12,19 @@ Implemented here:
 - `enrolment-registration.course-registration.confirmed` -> registration_ref, then section_member
 - `enrolment-registration.course-registration.withdrawn` -> registration_ref.withdrawn_on, then section_member
 - `enrolment-registration.section-allocation.changed`    -> registration_ref.moves, then section_member
+- `academic-management.faculty-assignment.created`/`.ended` -> assignment_ref (who teaches an offering or a section;
+  `faculty_id` is stored as `instructor_id`, see below)
+- `student-information.person.erased`, `identity.user.erased` -> personal_data.erase (DPDP, ADR-0009)
 - `student-information.person.account-linked`            -> person_account (which person a sign-in account is; a
   student's own `/me` reads map their user id to the `student_id` of section_member through it)
 
+Built on an assumption that is not yet confirmed (docs/reviewer-decisions.md section B, D15): `faculty_id` of a
+faculty assignment is the platform/identity user id (academic-management's PRD says so, and lms stores it the same way as
+`instructor_ref.instructor_id`), so it is kept as `instructor_id` and a class is taught by the caller whose user id
+equals it. The mapping is the one line `instructor_id = _id(p, "faculty_id")` in `_assignment_row`; Faizan confirms or
+corrects it.
+
 Not consumed, on purpose (docs/reviewer-decisions.md):
-- `faculty-assignment.*`: storing the assignee as an instructor needs Faizan's confirmation of the identity mapping
-  (`faculty_id` against `instructor_id`).
 - `offering.updated` and `course.*`: their payloads carry only `changed_fields`, not the new values.
 
 Delivery is at-least-once and unordered (platform/event-bus/contracts/events.yaml), so:
@@ -41,10 +48,12 @@ from datetime import date, datetime, timedelta
 from eos_core.tenant import resolve_organisation
 from sqlalchemy.orm import Session
 
+from .. import personal_data
 from ..domain.errors import DomainRuleError
 from ..domain.values import require_date, require_id, require_instant, require_text
 from ..infrastructure import repository as repo
 from ..infrastructure.models import (
+    AssignmentRef,
     OfferingRef,
     PersonAccount,
     ProcessedEvent,
@@ -54,7 +63,7 @@ from ..infrastructure.models import (
     TermRef,
     as_utc,
 )
-from . import auto_close
+from . import jobs
 
 log = logging.getLogger("eos.timetable_attendance")
 
@@ -65,11 +74,15 @@ OFFERING_CREATED = f"{SOURCE}.offering.created"
 OFFERING_STATUS_CHANGED = f"{SOURCE}.offering.status-changed"
 SECTION_CREATED = f"{SOURCE}.section.created"
 SECTION_UPDATED = f"{SOURCE}.section.updated"
+ASSIGNMENT_CREATED = f"{SOURCE}.faculty-assignment.created"
+ASSIGNMENT_ENDED = f"{SOURCE}.faculty-assignment.ended"
 ENROLMENT = "enrolment-registration"
 REGISTRATION_CONFIRMED = f"{ENROLMENT}.course-registration.confirmed"
 REGISTRATION_WITHDRAWN = f"{ENROLMENT}.course-registration.withdrawn"
 SECTION_ALLOCATION_CHANGED = f"{ENROLMENT}.section-allocation.changed"
 ACCOUNT_LINKED = "student-information.person.account-linked"
+PERSON_ERASED = "student-information.person.erased"
+USER_ERASED = "identity.user.erased"
 
 SUPPORTED_VERSION = 1
 APPLIED, DUPLICATE, IGNORED, STALE = "applied", "duplicate", "ignored", "stale"
@@ -229,6 +242,49 @@ def _section_updated(db: Session, org: str, p: dict, occurred_at: datetime) -> s
     if not _status_applies(row, occurred_at):
         return STALE
     row.status, row.status_as_of = status, occurred_at
+    return APPLIED
+
+
+# ---------------------------------------------------------------- faculty-assignment -> assignment_ref
+#
+# Which instructor teaches an offering or one of its sections. Both events carry every fact of the assignment, so an
+# `ended` that arrives before its `created` still creates the row, and the `created` finds it. An ending is final: a
+# `created` never makes an ended assignment active again, and a second `created` or `ended` changes nothing.
+
+
+def _assignment_row(db: Session, org: str, p: dict) -> tuple[AssignmentRef, bool]:
+    assignment = _id(p, "instructor_assignment_id")
+    offering = _id(p, "course_offering_id")
+    section = _id(p, "section_id") if p.get("section_id") is not None else None
+    instructor = _id(p, "faculty_id")  # the assumption of D15: the faculty member is the identity user id
+    row = repo.ref_row(db, AssignmentRef, AssignmentRef.instructor_assignment_id, assignment, org)
+    if row is None:
+        row = AssignmentRef(
+            organisation_id=org,
+            instructor_assignment_id=assignment,
+            course_offering_id=offering,
+            section_id=section,
+            instructor_id=instructor,
+            status="active",
+        )
+        db.add(row)
+        return row, True
+    if (row.course_offering_id, row.section_id, row.instructor_id) != (offering, section, instructor):
+        raise ValueError("an instructor assignment names one offering, section and instructor; the event names another")
+    return row, False
+
+
+def _assignment_created(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+    _, created = _assignment_row(db, org, p)
+    return APPLIED if created else IGNORED
+
+
+def _assignment_ended(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+    _event_date(p, "ended_at")  # must be a date and time with a zone; the moment itself is not kept
+    row, created = _assignment_row(db, org, p)
+    if row.status == "ended":
+        return IGNORED
+    row.status = "ended"
     return APPLIED
 
 
@@ -410,6 +466,27 @@ def _account_linked(db: Session, org: str, p: dict, occurred_at: datetime) -> st
     return APPLIED
 
 
+def _person_erased(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+    ids = [_id(p, "person_id")]
+    if p.get("identity_user_id") is not None:
+        ids.append(_id(p, "identity_user_id"))
+    personal_data.erase(db, org, ids)
+    return APPLIED
+
+
+def _user_erased(db: Session, org: str, p: dict, occurred_at: datetime) -> str:
+    personal_data.erase(db, org, [_id(p, "user_id")])
+    return APPLIED
+
+
+def on_person_erased(db: Session, event) -> str:
+    return _receive(db, event, _person_erased)
+
+
+def on_user_erased(db: Session, event) -> str:
+    return _receive(db, event, _user_erased)
+
+
 def on_term_created(db: Session, event) -> str:
     return _receive(db, event, _term_created)
 
@@ -430,6 +507,14 @@ def on_section_updated(db: Session, event) -> str:
     return _receive(db, event, _section_updated)
 
 
+def on_assignment_created(db: Session, event) -> str:
+    return _receive(db, event, _assignment_created)
+
+
+def on_assignment_ended(db: Session, event) -> str:
+    return _receive(db, event, _assignment_ended)
+
+
 def on_registration_confirmed(db: Session, event) -> str:
     return _receive(db, event, _registration_confirmed)
 
@@ -447,10 +532,14 @@ def on_account_linked(db: Session, event) -> str:
 
 
 def on_job_due(db: Session, event) -> str:
-    """`scheduler.job.due` for this module's own job (FR-11); another module's job is not ours and is not recorded."""
-    if not isinstance(event.payload, dict) or event.payload.get("job") != auto_close.JOB_KEY:
+    """`scheduler.job.due` for one of this module's own jobs (FR-11 session closure, FR-5 class generation); another module's
+    job is not ours and is not recorded."""
+    if not isinstance(event.payload, dict):
         return IGNORED
-    return _receive(db, event, auto_close.run)
+    handler = jobs.HANDLERS.get(event.payload.get("job"))
+    if handler is None:
+        return IGNORED
+    return _receive(db, event, handler)
 
 
 # Registered in pyproject.toml under `eos.event_consumers`; module.yaml `consumes_events` lists the same names.
@@ -461,8 +550,12 @@ CONSUMERS = {
     OFFERING_STATUS_CHANGED: on_offering_status_changed,
     SECTION_CREATED: on_section_created,
     SECTION_UPDATED: on_section_updated,
+    ASSIGNMENT_CREATED: on_assignment_created,
+    ASSIGNMENT_ENDED: on_assignment_ended,
     REGISTRATION_CONFIRMED: on_registration_confirmed,
     REGISTRATION_WITHDRAWN: on_registration_withdrawn,
     SECTION_ALLOCATION_CHANGED: on_section_allocation_changed,
     ACCOUNT_LINKED: on_account_linked,
+    PERSON_ERASED: on_person_erased,
+    USER_ERASED: on_user_erased,
 }

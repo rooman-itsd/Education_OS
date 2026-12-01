@@ -1,7 +1,8 @@
 openapi: 3.1.0
 info:
   title: tenancy API
-  version: 0.4.0
+  version: 0.7.0
+  version: 0.6.0
   description: "Organisations (tenants), self-service registration, academy type, entitlements. See ADR-0005."
 servers:
   - url: /api/v1/tenancy
@@ -41,6 +42,20 @@ paths:
       summary: Ask to change academic package (academy type). Takes effect only when a super admin approves. Permission tenancy:organisation:manage.
       requestBody: { content: { application/json: { schema: { type: object, required: [academy_type], properties: { academy_type: { type: string } } } } } }
       responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Organisation" } } } } }
+  /organisation/terms/accept:
+    post:
+      summary: >-
+        Accept the Terms of Service / Privacy Notice version in force now on the organisation's behalf (DPDP, gap
+        D17): terms_version, terms_accepted_at and terms_accepted_by are recorded, as at registration, and
+        tenancy.organisation.terms_accepted is published. terms_version in the body, when given, must be the
+        version in force (the one the administrator was shown), else 409 terms_version_mismatch. Accepting the
+        version already accepted changes nothing. Refused during impersonation. Sign-in is never blocked on the
+        terms; the admin screens show a prompt while terms_current is false. Permission tenancy:organisation:manage.
+      requestBody: { required: false, content: { application/json: { schema: { type: object, properties: { terms_version: { type: string, maxLength: 40, description: "The version the administrator read (terms_version_current)" } } } } } }
+      responses:
+        "200": { description: The organisation with the new record, content: { application/json: { schema: { $ref: "#/components/schemas/Organisation" } } } }
+        "403": { description: The caller lacks tenancy:organisation:manage, belongs to no organisation, or is impersonated }
+        "409": { description: "terms_version_mismatch: the body names a version other than the one in force" }
   /admin/organisations/{id}/approve:
     post:
       summary: Approve the organisation's academic package, at registration or for a requested change. Super admin only (platform:organisations:manage).
@@ -61,12 +76,53 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AcademyType" } } } } }
   /organisation:
     get:
-      summary: The caller's organisation.
+      summary: The caller's organisation, with terms_current and terms_version_current.
       responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Organisation" } } } } }
     patch:
       summary: Update name, branding or settings. Permission tenancy:organisation:manage.
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/OrganisationUpdate" } } } }
       responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Organisation" } } } } }
+  /organisation/people/export:
+    get:
+      summary: >-
+        Everything own organisation holds about one person (DPDP s.11 data principal's request; ADR-0009), named by the
+        student-information person id, the identity user id or both, served as an attachment named
+        person-<id>-export-<date>.json. Module contributions (the eos.person_data entry point) for the modules that
+        register one; every other table's rows whose subject column holds one of the person's ids; the person's account
+        with secrets redacted. Permission tenancy:person:export (org-admin). Leaves a tenancy.person.exported event.
+      parameters:
+        - { $ref: "#/components/parameters/PersonId" }
+        - { $ref: "#/components/parameters/UserId" }
+      responses:
+        "200": { description: The export, content: { application/json: { schema: { $ref: "#/components/schemas/PersonExport" } } } }
+        "422": { description: Neither person_id nor user_id given }
+  /organisation/export:
+    get:
+      summary: >-
+        Everything held about the caller's own organisation as one JSON document (DPDP data export, gap D12), served
+        as an attachment named <slug>-export-<date>.json. The same document as the super admin's
+        /admin/organisations/{id}/export; the organisation is always the caller's, from the token. Files are
+        document references only, as in the super admin's export. At most one per organisation per
+        TENANCY_SELF_EXPORT_INTERVAL_MINUTES (default 60), whichever administrator asks; a super admin's export does
+        not count. Permission tenancy:organisation:export (org-admin). Leaves a tenancy.organisation.exported event
+        with the administrator as actor and self_service true.
+      responses:
+        "200":
+          description: The export
+          headers: { Content-Disposition: { schema: { type: string }, description: 'attachment; filename="<slug>-export-<date>.json"' } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/OrganisationExport" } } }
+        "403": { description: The caller lacks tenancy:organisation:export or belongs to no organisation }
+        "429":
+          description: The organisation was exported less than the interval ago. Retry-After gives the seconds to wait.
+          headers: { Retry-After: { schema: { type: integer } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail: { type: string }
+                  code: { type: string, enum: [export_rate_limited] }
+                  retry_after: { type: integer, description: Seconds until the next export is allowed }
   /organisation/entitlement:
     get:
       summary: Effective entitlement of the caller's organisation. The gateway and apps use this.
@@ -106,6 +162,17 @@ paths:
           description: The export
           headers: { Content-Disposition: { schema: { type: string }, description: 'attachment; filename="<slug>-export-<date>.json"' } }
           content: { application/json: { schema: { $ref: "#/components/schemas/OrganisationExport" } } }
+  /admin/organisations/{id}/people/export:
+    get:
+      summary: Everything held about one person in the organisation (DPDP s.11; ADR-0009), served as an attachment named person-<id>-export-<date>.json. Super admin only (platform:organisation:export). Leaves a tenancy.person.exported event.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/PersonId" }
+        - { $ref: "#/components/parameters/UserId" }
+      responses:
+        "200": { description: The export, content: { application/json: { schema: { $ref: "#/components/schemas/PersonExport" } } } }
+        "404": { description: No such organisation }
+        "422": { description: Neither person_id nor user_id given }
   /admin/organisations/{id}/restore:
     post:
       summary: Cancel a pending deletion before the purge runs. The organisation gets its previous status back and delete_after is cleared. Super admin only (platform:organisation:delete).
@@ -140,6 +207,9 @@ paths:
       requestBody: { content: { application/json: { schema: { type: object, required: [user_id, reason], properties: { user_id: { type: string, format: uuid }, reason: { type: string } } } } } }
       responses: { "201": { description: Session token, content: { application/json: { schema: { type: object, properties: { token: { type: string }, expires_at: { type: string, format: date-time } } } } } } }
 components:
+  parameters:
+    PersonId: { name: person_id, in: query, required: false, schema: { type: string, format: uuid }, description: "The student-information person id." }
+    UserId: { name: user_id, in: query, required: false, schema: { type: string, format: uuid }, description: "The identity user id (the sign-in account)." }
   schemas:
     OrganisationStatus:
       type: string
@@ -176,6 +246,7 @@ components:
         academy_type: { type: string, description: "The academic package in effect" }
         requested_academy_type: { type: string, nullable: true, description: "A package change awaiting super admin approval" }
         status: { $ref: "#/components/schemas/OrganisationStatus" }
+        timezone: { type: string, nullable: true, description: "The organisation's IANA time zone (for example Asia/Kolkata), or null when none is set. There is no default: a module that needs one says so. Instants are always UTC" }
         status_reason: { type: string, nullable: true }
         plan: { type: string, description: "Current plan id from billing" }
         trial_ends_at: { type: string, format: date-time, nullable: true }
@@ -186,9 +257,13 @@ components:
         terms_version: { type: string, nullable: true, description: "Version of the Terms of Service and Privacy Notice accepted at registration (DPDP consent record). Null for organisations registered before it was kept" }
         terms_accepted_at: { type: string, format: date-time, nullable: true, description: "When the first administrator accepted them" }
         terms_accepted_by: { type: string, format: uuid, nullable: true, description: "The identity user who accepted them on the organisation's behalf" }
+        terms_version_current: { type: string, description: "The version in force now (EOS_TERMS_VERSION). On GET /organisation, GET /admin/organisations/{id} and POST /organisation/terms/accept" }
+        terms_current: { type: boolean, description: "terms_version equals terms_version_current. False after the terms change, and for organisations registered before versions were kept; an organisation administrator then accepts with POST /organisation/terms/accept. Same routes as terms_version_current" }
     OrganisationUpdate:
       type: object
+      description: "Only timezone is implemented; name, logo_document_id and settings are refused with 400 until they are built"
       properties:
+        timezone: { type: string, nullable: true, description: "An IANA time zone name, or null to clear it. 400 for any other string" }
         name: { type: string }
         logo_document_id: { type: string }
         settings: { type: object, additionalProperties: true }
@@ -240,7 +315,7 @@ components:
       properties:
         schema_version: { type: integer, description: "1" }
         exported_at: { type: string, format: date-time }
-        exported_by: { type: string, format: uuid, description: "The super admin" }
+        exported_by: { type: string, format: uuid, description: "The super admin, or the organisation administrator for /organisation/export" }
         organisation: { $ref: "#/components/schemas/Organisation" }
         row_counts: { type: object, additionalProperties: { type: integer } }
         tables:
@@ -260,6 +335,36 @@ components:
                   row_id: { type: string }
                   column: { type: string }
                   document_id: { type: string }
+    PersonExport:
+      type: object
+      description: >-
+        One person's data in one organisation (ADR-0009). Rows are column name -> value as in OrganisationExport,
+        secrets as "[redacted]". An erased person's tombstones are included: what remains after an erasure is what the
+        law keeps.
+      properties:
+        schema_version: { type: integer, description: "1" }
+        exported_at: { type: string, format: date-time }
+        exported_by: { type: string, format: uuid }
+        organisation_id: { type: string, format: uuid }
+        person:
+          type: object
+          description: "The ids named in the request, and every id of the person found (student-information maps a person to the linked account and back)."
+          properties:
+            person_id: { type: string, nullable: true }
+            user_id: { type: string, nullable: true }
+            ids: { type: array, items: { type: string } }
+        account: { type: array, description: "The identity_user row(s) of the person in this organisation.", items: { type: object, additionalProperties: true } }
+        modules:
+          type: object
+          description: "module -> table -> rows, from each module registered on the eos.person_data entry point. Every table a module owns is listed, empty or not."
+          additionalProperties: { type: object, additionalProperties: { type: array, items: { type: object, additionalProperties: true } } }
+        tables:
+          type: object
+          description: "table -> rows found generically in every other table that carries organisation_id, by subject column (person_id, student_id, user_id, identity_user_id, applicant_user_id, ...). Only tables with rows."
+          additionalProperties: { type: array, items: { type: object, additionalProperties: true } }
+        incomplete: { type: array, items: { type: string }, description: "Modules whose contribution failed; their data is missing from this document." }
+        row_counts: { type: object, additionalProperties: { type: integer } }
+        files: { type: object, description: "Document references, as in OrganisationExport." }
     OrganisationDetail:
       allOf:
         - { $ref: "#/components/schemas/Organisation" }

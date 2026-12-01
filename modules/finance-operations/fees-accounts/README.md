@@ -28,6 +28,7 @@ reports behind the Applicant, Student, Finance Staff and Management dashboards. 
 | application | `application/service.py` | Fee heads, structures, invoices (single, bulk, from events), counter and online payments, receipts, voids, refunds, concessions, statements, `/me/*`, `/dues`, settings, targets. |
 | | `application/reports.py` | Collections for a day and collected against target, both net of refunds completed in the period (a refund counts on the day it completed, by the mode and fee heads of the payment it returns); outstanding with ageing. |
 | | `application/consumers.py` | Handlers for every event in `module.yaml` `consumes_events`. Each is idempotent and runs in a fresh transaction of the event's organisation; they refuse to run inside `platform_scope`. |
+| | `personal_data.py` | A person's erasure (`identity.user.erased`, `student-information.person.erased`, through `CONSUMERS` in `application/consumers.py`) and their part of the per-person export (`eos.person_data`), ADR-0009. |
 | | `application/jobs.py` | `run_daily`: late fees and `invoice.overdue` once per invoice. |
 | infrastructure | `infrastructure/models.py` | 13 `fees_accounts_*` tables, including `audit_entry` (migration `fees_accounts_0002`). Each has `organisation_id`; money is `Numeric(12, 2)`. |
 | | `infrastructure/payment_adapter.py` | HTTP client for payment-sbiepay. It forwards the caller's token. |
@@ -44,6 +45,33 @@ Rules the code keeps:
 - **Refunds never exceed what was paid.** Refunds the gateway hasn't settled yet count against the balance.
 - **A refund reduces what was paid.** The balance comes back unless a concession or cancellation covers it, so the statement and the dues always agree. A fully refunded invoice can then be cancelled.
 - **A concession is capped at what is invoiced.** A request above the invoice total is refused; an approval is capped at total plus late fee less earlier concessions (not at what is still due, so a later void doesn't shrink it). Money paid above what is due shows as the invoice's `credit`, for finance staff to refund.
+- **Erasure and export (DPDP, ADR-0009).** `identity.user.erased` (`user_id`) and `student-information.person.erased`
+  (`person_id` and the linked `identity_user_id`) erase the person in the event's organisation only, matched on the
+  subject column `person_id` (and the rows of their invoices), never where they only acted (`issued_by`,
+  `recorded_by`, `requested_by`, `decided_by`). Replaying either changes nothing more.
+  - **Deleted:** nothing. Every row here is part of the accounts.
+  - **Kept, because the law requires it:** invoices, invoice lines, payments, receipts and refunds are GST and
+    accounting records, which DPDP s.8(7) lets an institution keep where another law requires it: the CGST Act
+    (s.35-36, 72 months, where a fee is taxable) and the income-tax and audit rules for the institution's books
+    (company, trust or society). Their numbers, amounts, dates, status,
+    modes, fee heads and the `person_id` column stay, so the reports, the ledger and every other person's balance
+    still add up; the id now names a tombstone in identity or student-information. Receipts are unchanged (number,
+    amount, status, the issued receipt's document). Bulk jobs keep their error entries (an id and a system message)
+    and `audit_entry` keeps actor, action, entity and time (it holds no payload).
+  - **Kept on purpose:** the payment's `gateway_reference` and the refund's `gateway_refund_id`. They are
+    payment-sbiepay's opaque transaction ids, not card or account details; reconciling the gateway's settlement and
+    refund reports needs them, and online payments are applied once by them, so nulling them would let a redelivered
+    `payment-sbiepay.payment.succeeded` record the same money twice.
+  - **Anonymised:** the invoice's cached `person_name` becomes "Erased person"; free text that can describe the person
+    goes: `cancel_reason`, payment `note` and `void_reason` (NULL), refund `reason` ("[erased]", NOT NULL), and the
+    typed description of an ad hoc invoice (its title and lines fall back to the fee head name, which is still the
+    description of the service a GST invoice needs; a structure invoice's title is the structure's name and is kept).
+    Payment-instrument details go: `instrument_number` (cheque or DD number) and `bank_name` become NULL.
+  - **Concessions** keep kind, amount, percent, status and approved amount, since they changed what was billed, but
+    lose `reason` ("[erased]"), `document_id` and `decision_note`, which can reveal category, income or disability.
+  - **Export:** `personal_data.export` returns every table this module owns (organisation-level tables empty), with
+    the person's invoices and their lines, payments, receipts, refunds, concessions, their own entries of bulk-job
+    errors and the audit entries about those rows. Run after an erasure, it shows what the law keeps, with no name.
 - **Refunds made at the adapter are recorded.** A `payment-sbiepay.payment.refunded` event for a payment of ours that fees-accounts didn't start is recorded against that payment and completed, so the ledger follows the money.
 
 ### Running the tests
@@ -67,7 +95,9 @@ alembic -x url=postgresql+psycopg://... upgrade head
 ### Needs from the host repo
 - **Mounting:** mount `eos_fees_accounts.api.router:router` under `/api/v1/fees-accounts` and add the package to `apps/backend`.
 - **CI:** add `-e "modules/finance-operations/fees-accounts/backend[test]"` to `tools/scripts/py-setup.sh`, and the backend path to `.github/workflows/api.yml`, so CI runs these tests, also on Postgres.
-- **Events:** until the event bus exists, relay each consumed event to `application.consumers.handle(db, name, payload)`.
+- **Events:** the event bus delivers the two erasure events itself (`eos.event_consumers` entry point, `CONSUMERS`);
+  until the others move onto the bus too, relay each of them to `application.consumers.handle(db, name, payload)`.
+  The entry points (`eos.event_consumers`, `eos.person_data`) are found once the package is reinstalled.
 - **Daily job:** until the scheduler exists, call `application.jobs.run_daily(db)` once a day.
 - **Online payments:** set `FEES_ACCOUNTS_PAYMENT_ADAPTER_URL` and `FEES_ACCOUNTS_PAYMENT_RETURN_URL`. The adapter needs the organisation's merchant account.
 

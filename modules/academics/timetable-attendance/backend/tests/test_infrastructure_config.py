@@ -10,6 +10,7 @@ KEYS = (
     cfg.MARKING_WINDOW_HOURS_KEY,
     cfg.CORRECTION_WINDOW_DAYS_KEY,
     cfg.SHORTAGE_THRESHOLD_PERCENT_KEY,
+    cfg.GENERATION_WINDOW_DAYS_KEY,
 )
 
 
@@ -26,7 +27,7 @@ def test_defaults_are_the_documented_values():
     assert (s.policy.marking_window_hours, s.policy.shortage_threshold_percent) == (24, 75)
 
 
-def test_the_four_keys_are_the_ones_in_env_example_and_prefixed():
+def test_the_keys_are_the_ones_in_env_example_and_prefixed():
     text = (Path(__file__).resolve().parents[2] / "config" / "env.example").read_text(encoding="utf-8")
     documented = {line.split("=")[0] for line in text.splitlines() if line.startswith("TIMETABLE_ATTENDANCE_")}
     assert documented == set(KEYS)
@@ -37,6 +38,7 @@ def test_the_four_keys_are_the_ones_in_env_example_and_prefixed():
             cfg.DEFAULT_MARKING_WINDOW_HOURS,
             cfg.DEFAULT_CORRECTION_WINDOW_DAYS,
             cfg.DEFAULT_SHORTAGE_THRESHOLD_PERCENT,
+            cfg.DEFAULT_GENERATION_WINDOW_DAYS,
         ),
         strict=True,
     ):

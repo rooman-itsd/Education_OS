@@ -3,6 +3,9 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+- 0.3.0: consumes `identity.user.erased` and `student-information.person.erased` (anonymises the person's passes
+  and driver record; replay-safe) and contributes to the per-person export (`eos.person_data`). No API or migration
+  change. Part of #148 (DPDP D8/D9; ADR-0009).
 - Module scaffolded.
 - Contracts proposed: stops and routes, vehicles and drivers with compliance dates, route assignment, pass
   requests and passes, trips with live position and delay, notices, and the self-service endpoints behind

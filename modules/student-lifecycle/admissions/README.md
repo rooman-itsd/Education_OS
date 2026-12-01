@@ -35,6 +35,16 @@ module's `accepted` event instead), or running portfolio/selection rounds themse
 The frontend also exports `TrackApplicationPage` (`<TrackApplicationPage orgSlug="..." />`), the applicant's public
 view of their application by reference number and email.
 
+- **Erasure and export (DPDP, ADR-0009).** `identity.user.erased` and `student-information.person.erased` anonymise
+  the applications whose `applicant_user_id` is the erased user, or the erased person's id or linked account.
+  *Anonymised:* the application (name becomes "Erased person", email a unique `erased-<id>@erased.invalid`, phone and
+  date of birth removed); offer notes and decline reasons are blanked; the detail of audit entries about the
+  application, its documents and its offers is blanked. *Deleted:* the application's document rows (the files in
+  platform/documents are that service's to remove). *Kept:* the admission decision record (status, dates, programme,
+  academic year, reference number, offer status and dates, merit list rank and score) and who acted and when in the
+  audit trail, as the institution's record of how places were allocated. Erasing twice changes nothing more.
+  `eos.person_data` exports the person's rows from every admissions table (`personal_data.py`).
+
 ## Dependencies
 See `module.yaml`. This module must not import code from any other module under `modules/`. It uses
 `packages/core` (database, tenant scoping, outbox events, row-level-security policy) and, in tests,

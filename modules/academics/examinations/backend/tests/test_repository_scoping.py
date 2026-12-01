@@ -152,6 +152,16 @@ def seed(org: str) -> dict:
         eligibility_status="pending",
         eligibility_reasons=[],
     )
+    mark = m.MarkEntryRow(
+        id=new(),
+        organisation_id=org,
+        candidate_id=cand.id,
+        marks_obtained=Decimal(50),
+        absent=False,
+        entered_by=new(),
+        entered_at=NOW,
+        status="entered",
+    )
     ref = m.OfferingRef(
         id=new(),
         organisation_id=org,
@@ -163,6 +173,41 @@ def seed(org: str) -> dict:
         credits=Decimal(4),
         department_id=new(),
     )
+    registration = m.RegistrationRef(
+        id=new(),
+        organisation_id=org,
+        registration_id=new(),
+        person_id=new(),
+        course_offering_id=offering,
+        academic_period_id=new(),
+        registration_type="regular",
+        status="confirmed",
+        confirmed_at=NOW,
+    )
+    result = m.ResultRow(
+        id=new(),
+        organisation_id=org,
+        exam_cycle_id=c.id,
+        student_id=new(),
+        course_offering_id=offering,
+        version=1,
+        components=[],
+        weighted_percent=Decimal(50),
+        grade="P",
+        grade_point=Decimal(6),
+        passed=True,
+        status="computed",
+    )
+    ticket = m.HallTicketRow(
+        id=new(),
+        organisation_id=org,
+        exam_cycle_id=c.id,
+        student_id=new(),
+        status="issued",
+        exam_paper_ids=[],
+    )
+    account = m.PersonAccount(id=new(), organisation_id=org, person_id=new(), identity_user_id=new())
+    person_status = m.PersonStatus(id=new(), organisation_id=org, person_id=new(), status="active", status_as_of=NOW)
     marker = m.ProcessedEvent(
         id=new(), organisation_id=org, event_id=new(), name="academic-management.offering.created"
     )
@@ -176,7 +221,27 @@ def seed(org: str) -> dict:
         summary="created",
         occurred_at=NOW,
     )
-    rows = [g, band, a, comp, c, p, s, link, d, cand, ref, marker, audit]
+    rows = [
+        g,
+        band,
+        a,
+        comp,
+        c,
+        p,
+        s,
+        link,
+        d,
+        cand,
+        mark,
+        ref,
+        registration,
+        result,
+        ticket,
+        account,
+        person_status,
+        marker,
+        audit,
+    ]
     with _db(org) as db:
         for row in rows:  # parents first, committed one by one so a foreign key never points at nothing
             db.add(row)

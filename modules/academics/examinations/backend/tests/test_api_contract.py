@@ -38,7 +38,7 @@ JSON = {
     "object": dict,
     "null": type(None),
 }
-# This batch's operations: operationId -> (method, path).
+# The served operations (config, cycles, papers, sessions, duties, marks): operationId -> (method, path).
 IMPLEMENTED = {
     "listGradingSchemes": ("get", "/grading-schemes"),
     "createGradingScheme": ("post", "/grading-schemes"),
@@ -68,6 +68,31 @@ IMPLEMENTED = {
     "assignExamDuty": ("post", "/duties"),
     "cancelExamDuty": ("post", "/duties/{exam_duty_id}/cancel"),
     "listMyDuties": ("get", "/me/duties"),
+    "openMarksEntry": ("post", "/papers/{exam_paper_id}/marks-entry"),
+    "listCandidates": ("get", "/candidates"),
+    "determineEligibility": ("post", "/exam-cycles/{exam_cycle_id}/eligibility-runs"),
+    "overrideCandidateEligibility": ("patch", "/candidates/{candidate_id}"),
+    "getMyExamSchedule": ("get", "/me/exam-schedule"),
+    "listMarks": ("get", "/papers/{exam_paper_id}/marks"),
+    "enterMarks": ("put", "/papers/{exam_paper_id}/marks"),
+    "submitMarks": ("post", "/papers/{exam_paper_id}/marks/submit"),
+    "moderateMarks": ("post", "/papers/{exam_paper_id}/moderation"),
+    "completeModeration": ("post", "/papers/{exam_paper_id}/moderation/complete"),
+    "lockMarks": ("post", "/papers/{exam_paper_id}/lock"),
+    "computeResults": ("post", "/exam-cycles/{exam_cycle_id}/results/compute"),
+    "submitResultsForApproval": ("post", "/exam-cycles/{exam_cycle_id}/results/submit-for-approval"),
+    "publishResults": ("post", "/exam-cycles/{exam_cycle_id}/results/publish"),
+    "listResults": ("get", "/results"),
+    "listMyResults": ("get", "/me/results"),
+    "reviseResult": ("post", "/results/{result_id}/revise"),
+    "listHallTickets": ("get", "/hall-tickets"),
+    "issueHallTickets": ("post", "/exam-cycles/{exam_cycle_id}/hall-tickets"),
+    "withholdHallTicket": ("post", "/hall-tickets/{hall_ticket_id}/withhold"),
+    "revokeHallTicket": ("post", "/hall-tickets/{hall_ticket_id}/revoke"),
+    "listMyHallTickets": ("get", "/me/hall-tickets"),
+    "getHallTicketReport": ("get", "/reports/hall-tickets"),
+    "getResultsPendingReport": ("get", "/reports/results-pending"),
+    "getResultsSummaryReport": ("get", "/reports/results-summary"),
 }
 WIDENED = {  # the contract's descriptions: write-all widens write-department
     "createAssessmentScheme",
@@ -75,6 +100,18 @@ WIDENED = {  # the contract's descriptions: write-all widens write-department
     "activateAssessmentScheme",
 }
 WRITE_ALL = "examinations:assessment-scheme:write-all"
+# the marks operations that declare a 403; lockMarks declares none, but is refused for a missing key like the others (a gap)
+MARKS_OPERATIONS = {"openMarksEntry", "listMarks", "enterMarks", "submitMarks", "moderateMarks", "completeModeration"}
+PAPER_READ_OPERATIONS = {
+    "listExamPapers",
+    "getExamPaper",
+    "getMyExamSchedule",
+    "listCandidates",
+    "determineEligibility",
+    "overrideCandidateEligibility",
+    "listResults",
+    "submitResultsForApproval",
+}  # declare a 403 (D6; the schedule is the caller own; the candidates are the controller's)
 DUTY_READ_ALL = "examinations:duty:read-all"
 # The wider key an operation also accepts (the contract's descriptions name it): the route's keys are x-permission plus it.
 WIDENING = {
@@ -82,6 +119,8 @@ WIDENING = {
     "replaceAssessmentScheme": WRITE_ALL,
     "activateAssessmentScheme": WRITE_ALL,
     "listExamDuties": DUTY_READ_ALL,
+    "listResults": "examinations:result:read-all",
+    "getResultsSummaryReport": "examinations:report:read-all",
 }
 
 
@@ -310,14 +349,16 @@ def test_a_409_of_updating_a_cycle_and_replacing_a_grading_scheme_is_declared_an
 
 
 def test_the_contract_gaps_this_batch_records():
-    """Known gaps, recorded in docs/reviewer-decisions.md and the PR notes: none is worked around. The API answers 401
-    and 403 (api/deps.py) but the contract declares no 401, and a 403 only on the three assessment-scheme writes; a bad
+    """Known gaps, recorded in docs/reviewer-decisions.md and the PR notes: none is worked around. The contract declares
+    a 401 on every operation (test_every_operation_declares_401_and_answers_it) but a 403 only on the three assessment-scheme writes; a bad
     filter value answers 400 on both listings and an unknown status value answers 400 on changeExamCycleStatus, where
     the contract declares neither. This test fails when the contract changes, as a reminder to assert the new answers."""
     for operation_id in IMPLEMENTED:
         declared = set(operation(operation_id)["responses"])
-        assert "401" not in declared, operation_id
-        assert ("403" in declared) == (operation_id in WIDENED), operation_id
+        assert "401" in declared, operation_id
+        assert ("403" in declared) == (operation_id in WIDENED | MARKS_OPERATIONS | PAPER_READ_OPERATIONS), (
+            operation_id
+        )  # marks declare theirs
     # papers and sessions: a bad filter on both listings, and a missing reason on cancelExamSession, answer 400 where
     # the contract declares none; an unknown cycle or paper on create and schedule is the declared 422.
     for operation_id in (
@@ -333,9 +374,9 @@ def test_the_contract_gaps_this_batch_records():
         assert "400" not in operation(operation_id)["responses"], operation_id
     # duties: assign declares 400, 409 and 422 but no 404 (an unknown session or paper is a 422); cancel declares 404 and
     # 409 but no 400 (a missing reason is one); /me/duties declares only 200, so its bad include_past is a 400 too
-    assert set(operation("assignExamDuty")["responses"]) == {"201", "400", "409", "422"}
-    assert set(operation("cancelExamDuty")["responses"]) == {"200", "404", "409"}
-    assert set(operation("listMyDuties")["responses"]) == {"200"}
+    assert set(operation("assignExamDuty")["responses"]) == {"201", "400", "401", "409", "422"}
+    assert set(operation("cancelExamDuty")["responses"]) == {"200", "401", "404", "409"}
+    assert set(operation("listMyDuties")["responses"]) == {"200", "401"}
     assert "422" not in operation("updateExamCycle")["responses"]  # an unknown grading scheme there is a 400
 
 
@@ -518,3 +559,33 @@ def test_duty_errors_are_declared_and_shaped(client, org, h):
             if status != 400 or operation_id == "assignExamDuty":
                 assert str(status) in operation(operation_id)["responses"], (operation_id, status)
             check(response.json()["detail"], SCHEMAS["ErrorResponse"], operation_id)
+
+
+def _all_operations():
+    for path, item in CONTRACT["paths"].items():
+        for method, op in item.items():
+            if method in ("get", "post", "put", "patch", "delete"):
+                yield op["operationId"], method, path, op
+
+
+def test_every_operation_declares_401_and_answers_it(client):
+    """All 53 operations need a signed-in caller: the contract declares the 401 (the shared Unauthorized response, whose body
+    is the platform's `{"detail": ...}`) and the API answers it with no token, a token that is not a bearer one, and a
+    token that does not verify. A 403 stays for a signed-in caller without the permission (tested per operation)."""
+    operations = list(_all_operations())
+    assert len(operations) == 53
+    assert CONTRACT["components"]["responses"]["Unauthorized"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/AuthenticationError"
+    }
+    assert SCHEMAS["AuthenticationError"]["required"] == ["detail"]
+    for operation_id, method, path, op in operations:
+        assert op["responses"]["401"] == {"$ref": "#/components/responses/Unauthorized"}, operation_id
+        url = BASE + path.replace("{", "").replace("}", "")
+        for name in ("exam_cycle_id", "assessment_scheme_id", "grading_scheme_id", "exam_paper_id", "exam_session_id"):
+            url = url.replace(name, uid())
+        url = "/".join(uid() if part.endswith("_id") else part for part in url.split("/"))
+        for headers in ({}, {"Authorization": "Token abc"}, {"Authorization": "Bearer not.a.token"}):
+            response = client.request(method.upper(), url, headers=headers, json={} if method != "get" else None)
+            assert response.status_code == 401, (operation_id, headers, response.status_code)
+            body = response.json()
+            assert set(body) == {"detail"} and isinstance(body["detail"], str), operation_id

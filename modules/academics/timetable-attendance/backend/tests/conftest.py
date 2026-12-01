@@ -54,6 +54,26 @@ if eos_core is not None:
         monkeypatch.setattr(service, "clock", lambda: NOW)
         return NOW
 
+    ZONES: dict[str, str] = {}
+
+    @pytest.fixture(autouse=True)
+    def organisation_zones(monkeypatch):
+        """Stands in for platform/tenancy's provider on `eos.organisation_timezone` (this module's tests run without tenancy):
+        an organisation has the zone `set_zone` gave it, and none otherwise (there is no default zone)."""
+        from eos_core import organisation as core_organisation
+
+        ZONES.clear()
+        monkeypatch.setattr(core_organisation, "_lookup", lambda db, organisation_id: ZONES.get(organisation_id))
+        monkeypatch.setattr(core_organisation, "_looked", True)
+        yield ZONES
+        ZONES.clear()
+
+    def set_zone(organisation_id: str, name: str | None = "Asia/Kolkata") -> None:
+        if name is None:
+            ZONES.pop(organisation_id, None)
+        else:
+            ZONES[organisation_id] = name
+
     from eos_timetable_attendance.application.consumers import (
         OFFERING_CREATED,
         OFFERING_STATUS_CHANGED,

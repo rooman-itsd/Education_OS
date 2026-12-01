@@ -10,19 +10,80 @@ import re
 import statistics
 import subprocess
 import sys
+import time
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "faizanrooman/Education_OS")
 ROOT = Path(__file__).resolve().parents[2]
 TIME_RE = re.compile(r"time spent:\s*([\d.]+)\s*h", re.I)
 EST_RE = re.compile(r"estimate:\s*([\d.]+)\s*([hd])", re.I)
+ISSUE_LIMIT = 1000
+# PRs come in windows of creation time, at most this many per request. With `reviews` and `statusCheckRollup`,
+# GitHub's GraphQL API times out (502/504) on 100 or more PRs at once (issue #714); 50 answered every time.
+PR_PAGE = 50
+PR_WINDOW = timedelta(days=7)
+PR_FIELDS = "number,title,state,author,createdAt,mergedAt,closedAt,body,reviews,statusCheckRollup,additions,deletions"
+GH_TRIES = 3
 
 
 def gh(args: list[str]):
-    out = subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
-    return json.loads(out) if out.strip() else []
+    """Run gh and parse its JSON. A failure is retried twice, then raised with gh's own error message in the log
+    (until #714 the log showed only CalledProcessError, which hid the 504)."""
+    for attempt in range(1, GH_TRIES + 1):
+        result = subprocess.run(["gh", *args], capture_output=True, encoding="utf-8")  # PR bodies hold emoji
+        if result.returncode == 0:
+            return json.loads(result.stdout) if result.stdout.strip() else []
+        print(f"gh {' '.join(args[:2])} failed (try {attempt} of {GH_TRIES}): {result.stderr.strip()}", file=sys.stderr)
+        if attempt < GH_TRIES:
+            time.sleep(5 * attempt)
+    raise RuntimeError(f"gh {' '.join(args[:2])} failed {GH_TRIES} times; see the errors above")
+
+
+def stamp(t: datetime) -> str:
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def prs_created(start: datetime, end: datetime) -> list[dict]:
+    """The PRs created in [start, end), in requests of at most PR_PAGE. A full answer may have missed some, so its
+    window is halved and each half fetched again."""
+    found = gh(
+        [
+            "pr",
+            "list",
+            "-R",
+            REPO,
+            "--state",
+            "all",
+            "--search",
+            f"created:{stamp(start)}..{stamp(end - timedelta(seconds=1))}",
+            "--limit",
+            str(PR_PAGE),
+            "--json",
+            PR_FIELDS,
+        ]
+    )
+    if len(found) < PR_PAGE:
+        return found
+    if end - start <= timedelta(minutes=1):
+        raise RuntimeError(
+            f"{PR_PAGE} or more PRs created between {stamp(start)} and {stamp(end)}; cannot split further"
+        )
+    middle = start + (end - start) / 2
+    return prs_created(start, middle) + prs_created(middle, end)
+
+
+def all_prs(since: datetime, now: datetime) -> list[dict]:
+    """Every PR created from `since` (the repository's creation) to now, one PR_WINDOW at a time."""
+    prs: dict[int, dict] = {}
+    start = since
+    while start <= now:
+        end = start + PR_WINDOW
+        for pr in prs_created(start, end):
+            prs[pr["number"]] = pr  # a PR on a window's edge can come twice
+        start = end
+    return sorted(prs.values(), key=lambda pr: pr["number"])
 
 
 def iso(s: str | None) -> datetime | None:
@@ -43,25 +104,15 @@ def main() -> int:
             "--state",
             "all",
             "--limit",
-            "1000",
+            str(ISSUE_LIMIT),
             "--json",
             "number,title,state,assignees,labels,createdAt,closedAt,body",
         ]
     )
-    prs = gh(
-        [
-            "pr",
-            "list",
-            "-R",
-            REPO,
-            "--state",
-            "all",
-            "--limit",
-            "1000",
-            "--json",
-            "number,title,state,author,createdAt,mergedAt,closedAt,body,reviews,statusCheckRollup,additions,deletions",
-        ]
-    )
+    if len(issues) >= ISSUE_LIMIT:
+        raise RuntimeError(f"{ISSUE_LIMIT} issues or more: raise ISSUE_LIMIT, or the counts leave the oldest out")
+    since = iso(gh(["repo", "view", REPO, "--json", "createdAt"])["createdAt"])
+    prs = all_prs(since.replace(hour=0, minute=0, second=0, microsecond=0), datetime.now(UTC))
     people: dict[str, dict] = defaultdict(
         lambda: {
             "issues_open": 0,
@@ -151,7 +202,9 @@ def main() -> int:
     md = [
         "# Team status\n",
         f"Generated {now:%Y-%m-%d %H:%M} UTC from GitHub issues and pull requests in `{REPO}`. "
-        "Regenerated every 6 hours by `.github/workflows/metrics.yml`. Rules: `docs/team/RULES.md`.\n",
+        "Regenerated every 6 hours by `.github/workflows/metrics.yml`; if the time above is older than that, the last "
+        "runs failed (see that workflow's runs under Actions) and these numbers are out of date. "
+        "Rules: `docs/team/RULES.md`.\n",
         "| Person | Done | In progress | Pending | Done % | Avg task cycle (h) | PRs merged | PRs open | Avg time to merge (h) | Time spent (h) | CI pass % | Reviews given | Lines changed | Last activity |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]

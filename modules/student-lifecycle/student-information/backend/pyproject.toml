@@ -17,6 +17,10 @@ test = ["pytest>=8", "httpx>=0.27", "pyyaml", "eos-testing"]
 [project.entry-points."eos.search_documents"]
 student-information = "eos_student_information.search:PROVIDER"
 
+# platform/tenancy's per-person export finds what this module holds about a person here (ADR-0009).
+[project.entry-points."eos.person_data"]
+student-information = "eos_student_information.personal_data:PERSON_DATA"
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"

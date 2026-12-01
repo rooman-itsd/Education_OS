@@ -34,6 +34,17 @@ academic records (`academics/*`), or fee invoices (`finance-operations/fees-acco
   (`GET /people/{id}/guardian-consent`) and announced by `person.guardian-consent-changed`, which carries no note and
   no guardian data. `GET /people?minor=true&guardian_consent=false` lists the minors whose consent is missing. Nothing
   is refused for a minor without consent: the platform records, the institution decides.
+- Erasure (DPDP s.12(3), gap D9; [ADR-0009](../../../docs/architecture/adr/0009-per-person-export-and-erasure.md)):
+  `DELETE /people/{id}` (`student-information:person:erase`, org-admin only) anonymises the person instead of deleting
+  the row, because other modules hold the id: names become "Erased person"; date of birth, gender, identity number,
+  contact, guardians, source, the account link and the consent note go; documents and ID cards are deleted; the status
+  and consent history keep dates and statuses with the free text blanked. The person is never returned or indexed
+  again. `person.erased` (ids only) asks every module to erase what it holds for the person and for the account that
+  was linked; erasing the account itself is `DELETE /identity/users/{id}`. A document's stored file is
+  platform/documents' to delete.
+- Per-person export (gap D8): `eos_student_information.personal_data:PERSON_DATA` on the `eos.person_data` entry
+  point gives platform/tenancy this module's rows about a person (erased or not) and maps a person id to the linked
+  account and back.
 - Permissions: [contracts/permissions.yaml](contracts/permissions.yaml)
 - Dashboard widgets: None yet (`frontend/src/widgets/index.ts` exports `widgets = []`)
 

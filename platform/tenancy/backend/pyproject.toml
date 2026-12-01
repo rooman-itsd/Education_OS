@@ -11,6 +11,15 @@ dependencies = ["fastapi>=0.115", "sqlalchemy>=2", "alembic>=1.13", "eos-core", 
 [project.entry-points."eos.organisation_directory"]
 tenancy = "eos_tenancy.application.service:organisation_name"
 
+# The organisation's IANA time zone (decision D1), for a module that may not import tenancy (eos_core.organisation).
+# An entry point for the same reason: the relay that runs a scheduled job's handler never executes the API's lifespan.
+# The ids of the organisations that can sign in, for platform/scheduler's default schedules (it runs as its own process).
+[project.entry-points."eos.active_organisations"]
+tenancy = "eos_tenancy.application.service:active_organisation_ids"
+
+[project.entry-points."eos.organisation_timezone"]
+tenancy = "eos_tenancy.application.service:organisation_timezone"
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"

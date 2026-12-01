@@ -1,11 +1,20 @@
 """Super admin approval of an organisation's academic package (ADR-0005)."""
 
+import importlib.util
+
 import pytest
 from eos_tenancy.application import service as tenancy
 from eos_testing import register_and_login
 from eos_testing.tenancy import auth
 
 SA = ("root@platform.example.com", "RootPassw0rd!")
+
+
+def _legacy_notify_sent() -> list[dict]:
+    """Read legacy eos_core.notify.sent while the stub exists; returns [] once deleted."""
+    if importlib.util.find_spec("eos_core.notify") is None:
+        return []
+    return importlib.import_module("eos_core.notify").sent
 
 
 @pytest.fixture
@@ -46,7 +55,6 @@ def test_package_needs_super_admin_approval(client, manual_approval):
     # The approval email is notification's: tenancy publishes tenancy.organisation.approved and notification's
     # consumer mails the admins (end to end in test_notification_consumers.py). The legacy eos_core.notify stub,
     # which only logged a second copy, is no longer called.
-    from eos_core import notify
     from eos_core.db import SessionLocal
     from eos_core.events import OutboxEvent
     from eos_core.tenant import platform_scope
@@ -59,7 +67,7 @@ def test_package_needs_super_admin_approval(client, manual_approval):
             )
         ).all()
     assert len(approved) == 1 and approved[0].payload["academy_type"] == "law-college"
-    assert not [m for m in notify.sent if m["to"] == "admin@pending.example.com"]
+    assert not [m for m in _legacy_notify_sent() if m["to"] == "admin@pending.example.com"]
 
     assert (
         client.post(
@@ -75,8 +83,6 @@ def test_package_needs_super_admin_approval(client, manual_approval):
 
 
 def test_package_rejection_sends_email(client, manual_approval):
-    from eos_core import notify
-
     r = client.post(
         "/api/v1/tenancy/register",
         json={
@@ -123,7 +129,7 @@ def test_package_rejection_sends_email(client, manual_approval):
     # The rejection email is notification's, from the archived event above (previous_status pending_approval):
     # end to end in test_notification_consumers.py. tenancy no longer calls the eos_core.notify stub, which only
     # logged it.
-    assert not [m for m in notify.sent if m["to"] == "admin@rejected.example.com"]
+    assert not [m for m in _legacy_notify_sent() if m["to"] == "admin@rejected.example.com"]
 
     # rejecting again fails with 409
     assert (

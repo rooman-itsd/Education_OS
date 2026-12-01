@@ -3,6 +3,14 @@
 All notable changes to this module. Follows Keep a Changelog, semver per module.
 
 ## [Unreleased]
+
+## [0.3.0]
+- Per-person erasure and export (DPDP D8/D9, ADR-0009): consumes `identity.user.erased` and
+  `student-information.person.erased`; `personal_data.erase` anonymises the member (name, block reason), loans (damage
+  note) and fines (waiver reason), deletes the person's reservations and passes a copy held for one to the next member
+  in the queue; `eos.person_data` entry point for the per-person export. No API or schema change.
+
+## [0.2.0]
 - Module scaffolded.
 - Contracts proposed: catalogue of titles and copies, members, loan policies, issue, return, renew and lost,
   reservations with holds, fines, digital resources, and the self-service endpoints behind the Student
