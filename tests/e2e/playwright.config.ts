@@ -57,19 +57,6 @@ const localStack = [
     timeout: 60_000,
     env: { ...process.env, EOS_API_TARGET: `http://127.0.0.1:${API_PORT}` } as Record<string, string>,
   },
-  {
-    // The event-bus relay (platform/event-bus): without it no outbox event is ever delivered, so a journey that
-    // depends on one module's event reaching another (sports-nutrition-health and tournament-events scoping by the
-    // athlete id athlete-performance.athlete.registered carries, for example) never sees it arrive. No `url`: it
-    // serves no HTTP, so Playwright only starts it, it does not wait on it. Same database as "api"; a pass that runs
-    // before "api" has created the schema fails and is logged, the next pass (poll_interval_ms, default 1 s) retries
-    // (relay.py run_forever catches every exception), so starting it alongside "api" rather than after is safe.
-    name: "relay",
-    command: `"${python}" -m eos_event_bus`,
-    cwd: repoRoot,
-    reuseExistingServer: false,
-    env: { ...process.env, EOS_DATABASE_URL: `sqlite:///${database}` } as Record<string, string>,
-  },
 ];
 
 export default defineConfig({
@@ -78,6 +65,10 @@ export default defineConfig({
   // Signs in once so the dev server has compiled every module before the journeys start (warmup.ts).
   globalSetup: "./warmup.ts",
   fullyParallel: false,
+  // The dev server compiles a module the first time a page needs it, so the first widget a journey looks at can take longer than
+  // Playwright's 5 s default to appear on a cold start. A longer wait does not loosen any assertion: it only stops a slow start being
+  // reported as a missing widget (the journeys still fail, just later, when the text really is not there).
+  expect: { timeout: 15_000 },
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   // Traces, screenshots and the HTML report go under .cache/, which .gitignore already covers.

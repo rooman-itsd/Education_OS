@@ -18,11 +18,6 @@ import { created, dayFromNow, expectBody, probe, shipped, signIn, standardPlan, 
  *   tournament-events.upcoming, which scope the athlete's own records by the athlete id they learn from the
  *   athlete-performance.athlete.registered event — delivered by the event-bus relay playwright.config.ts now starts
  *   alongside the API and web server.
- * - athlete-performance.performance-trend (self-contained within athlete-performance) runs for real once the module
- *   ships; sports-nutrition-health.nutrition-plan and tournament-events.upcoming stay `fixme`: both scope the
- *   athlete's own records by the athlete id they learn from the athlete-performance.athlete.registered event, and
- *   this suite's local stack (playwright.config.ts) never starts the event-bus relay that delivers it (confirmed by
- *   running this suite, not just assumed — see the comment above those two tests).
  *
  * The sports suite is the profile's one specialized suite, so the Trial plan already includes it; the inherited
  * fees-accounts and hostel widgets are not in Trial, so the super admin moves the organisation to Standard first.
@@ -226,7 +221,6 @@ test.describe("with sports data", () => {
     test.skip(!shipped(w), waitingFor(w));
     test.skip(!ready(w.id), `the athlete-performance API answered ${status[w.id]} to the athlete role`);
     coach = await addUser(request, admin, "coach");
-    const coach = await addUser(request, admin, "coach");
     const discipline = await created<{ id: string }>(request, admin, "/athlete-performance/disciplines", {
       name: "Athletics",
       category: "individual",
@@ -239,7 +233,6 @@ test.describe("with sports data", () => {
       discipline_id: discipline.id,
     });
     athlete = await created<{ id: string }>(request, coach, "/athlete-performance/athletes", {
-    const athlete = await created<{ id: string }>(request, coach, "/athlete-performance/athletes", {
       user_id: user.id,
       full_name: "E2E athlete",
       primary_discipline_id: discipline.id,
@@ -251,14 +244,12 @@ test.describe("with sports data", () => {
       metric_id: metric.id,
       value: 11.9,
       recorded_at: `${dayFromNow(-2)}T00:00:00Z`,
-      recorded_at: `${dayFromNow(-2)}T09:00:00Z`,
       context: "trial",
     });
     await created(request, coach, "/athlete-performance/results", {
       athlete_id: athlete.id,
       metric_id: metric.id,
       value: 11.6,
-      recorded_at: new Date().toISOString(),
       // a moment just past, never a fixed time of day: "today at 09:00Z" is in the future (400 in_future) for any run before 09:00 UTC
       recorded_at: new Date(Date.now() - 5 * 60_000).toISOString(),
       context: "trial",
@@ -267,7 +258,7 @@ test.describe("with sports data", () => {
     const panel = widget(page, "Performance trend");
     await expect(panel.getByText("No results recorded yet")).toHaveCount(0);
     const trend = panel.getByRole("listitem", { name: "100 m sprint" });
-    await expect(trend.getByText("11.6 s")).toBeVisible();
+    await expect(trend.getByText("11.6 s")).toBeVisible({ timeout: 20_000 }); // the widget loads after sign-in: wait for it, do not race it
     await expect(trend.getByText(/^Improved 0\.3 s since /)).toBeVisible();
   });
 
@@ -284,36 +275,6 @@ test.describe("with sports data", () => {
     const nutritionist = await addUser(request, admin, "nutritionist");
     await created(request, nutritionist, "/sports-nutrition-health/nutrition-plans", {
       athlete_id: athlete!.id,
-  // Confirmed by actually running this suite (not just read from the comment below): sports-nutrition-health and
-  // tournament-events scope the athlete's own records by the athlete id they learn from the
-  // athlete-performance.athlete.registered event, and that event is never delivered here. The event-bus relay
-  // (platform/event-bus, `python -m eos_event_bus`) is a separate process — "without it no event is ever acted on"
-  // (infra/docker/docker-compose.api.yml) — and tests/e2e/playwright.config.ts's localStack starts only the API and
-  // the web dev server, no relay. The outbox row sits pending for the whole run, in this suite's CI job
-  // (.github/workflows/system.yml) exactly as locally, so these two cannot pass until the e2e stack also runs the
-  // relay (or the suite polls the event-bus admin API until the delivery is published). Left fixme, bodies ready to
-  // flip to `test` once that's wired; the registration repeats the pattern confirmed passing above (self-contained,
-  // not dependent on the other tests' execution order).
-  test.fixme("sports-nutrition-health.nutrition-plan shows the plan a nutritionist activates for the athlete", async ({ page, request }) => {
-    const w = byId("sports-nutrition-health.nutrition-plan");
-    test.skip(!shipped(w), waitingFor(w));
-    test.skip(!ready(w.id), `the sports-nutrition-health API answered ${status[w.id]} to the athlete role`);
-    const coach = await addUser(request, admin, "coach");
-    const discipline = await created<{ id: string }>(request, admin, "/athlete-performance/disciplines", {
-      name: "Athletics",
-      category: "individual",
-      active: true,
-    });
-    const athlete = await created<{ id: string }>(request, coach, "/athlete-performance/athletes", {
-      user_id: user.id,
-      full_name: "E2E athlete",
-      primary_discipline_id: discipline.id,
-      coach_id: coach.id,
-      status: "active",
-    });
-    const nutritionist = await addUser(request, admin, "nutritionist");
-    await created(request, nutritionist, "/sports-nutrition-health/nutrition-plans", {
-      athlete_id: athlete.id,
       title: "Pre-season build",
       goal: "performance",
       daily_calories: 3200,
@@ -338,23 +299,6 @@ test.describe("with sports data", () => {
     test.skip(!shipped(w), waitingFor(w));
     test.skip(!ready(w.id), `the tournament-events API answered ${status[w.id]} to the athlete role`);
     test.skip(!athlete, "athlete-performance.performance-trend did not register an athlete (its own widget is not shipped yet)");
-  test.fixme("tournament-events.upcoming lists a published tournament the athlete is entered in", async ({ page, request }) => {
-    const w = byId("tournament-events.upcoming");
-    test.skip(!shipped(w), waitingFor(w));
-    test.skip(!ready(w.id), `the tournament-events API answered ${status[w.id]} to the athlete role`);
-    const coach = await addUser(request, admin, "coach");
-    const discipline = await created<{ id: string }>(request, admin, "/athlete-performance/disciplines", {
-      name: "Athletics",
-      category: "individual",
-      active: true,
-    });
-    const athlete = await created<{ id: string }>(request, coach, "/athlete-performance/athletes", {
-      user_id: user.id,
-      full_name: "E2E athlete",
-      primary_discipline_id: discipline.id,
-      coach_id: coach.id,
-      status: "active",
-    });
     // org-admin does not itself hold tournament-events:tournament:write/:publish (confirmed: tournament-events'
     // permissions.yaml grants those only to tournament-events-admin, which org-admin.yaml's module_roles does not
     // list), so a dedicated tournament-events-admin user creates and publishes the tournament.
@@ -378,12 +322,6 @@ test.describe("with sports data", () => {
       athlete_ids: [athlete!.id],
       status: "confirmed",
     });
-    await created(request, coach, `/tournament-events/tournaments/${tournament.id}/entries`, {
-      category: "100 m men",
-      athlete_ids: [athlete.id],
-      status: "confirmed",
-    });
-    await created(request, tournamentAdmin, `/tournament-events/tournaments/${tournament.id}/publish`, {});
     await signIn(page, user);
     const panel = widget(page, "Upcoming tournaments");
     await expect(panel.getByText("No upcoming tournaments")).toHaveCount(0);
